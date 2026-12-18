@@ -5,9 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { v2 } from "@/api/v2/request";
 import { themeKeys } from "@/hooks/queries/keys";
 import { accentDeclarations } from "@/lib/accentColor";
-import { setAppDocumentTitle } from "@/lib/documentTitle";
+import { PRODUCT_NAME, setAppDocumentTitle } from "@/lib/documentTitle";
 
-const DEFAULT_SERVER_NAME = "Silo";
+// KrickRox branding change, 2026-12-18: keep the API and native-client name unchanged.
+const UPSTREAM_DEFAULT_SERVER_NAME = "Silo";
 
 /**
  * The subtitle the server sends when no administrator set one
@@ -46,7 +47,7 @@ export interface BrandingContextValue {
 }
 
 const DEFAULT_BRANDING: BrandingContextValue = {
-  serverName: DEFAULT_SERVER_NAME,
+  serverName: PRODUCT_NAME,
   loginSubtitle: "",
   accentColor: null,
   wordmarkUrl: null,
@@ -63,7 +64,10 @@ export const BrandingContext = createContext<BrandingContextValue>(DEFAULT_BRAND
 
 function mapResponse(data: BrandingApiResponse | undefined): BrandingContextValue {
   return {
-    serverName: data?.server_name || DEFAULT_SERVER_NAME,
+    serverName:
+      !data?.server_name || data.server_name === UPSTREAM_DEFAULT_SERVER_NAME
+        ? PRODUCT_NAME
+        : data.server_name,
     loginSubtitle:
       data?.login_subtitle === SERVER_DEFAULT_LOGIN_SUBTITLE ? "" : data?.login_subtitle || "",
     accentColor: data?.accent_color || null,

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import { useBranding } from "@/hooks/useBranding";
 
-/** White-text wordmark; Silo only paints dark surfaces. */
+/** KrickRox wordmark on a light backing for contrast, 2026-12-18. */
 const SILO_WORDMARK_SRC = "/silo-wordmark-sidebar.png";
 const SILO_MARK_SRC = "/silo-icon-128.webp";
 // Servers older than the 128 px mark lack it. During a rolling upgrade a new

@@ -73,6 +73,15 @@ func (s Snapshot) RenderKey() string {
 // file; RenderIndexHTML rewrites it to a custom favicon when one is set.
 const indexFaviconLink = `<link rel="icon" href="/favicon.ico" sizes="any" />`
 
+// webDisplayName is a KrickRox presentation-only change (2026-12-18).
+// Leave Snapshot and its users outside of web rendering unchanged.
+func webDisplayName(name string) string {
+	if name == "" || name == DefaultServerName {
+		return "KrickRox"
+	}
+	return name
+}
+
 // RenderIndexHTML injects branding into the SPA shell: the browser tab title
 // and, when configured, the custom favicon link and a theme-color meta tag.
 // Favicon/manifest paths themselves are served dynamically by the frontend
@@ -82,11 +91,13 @@ const indexFaviconLink = `<link rel="icon" href="/favicon.ico" sizes="any" />`
 func RenderIndexHTML(index []byte, snap Snapshot) []byte {
 	out := string(index)
 
-	out = strings.Replace(out,
-		"<title>Silo</title>",
-		"<title>"+html.EscapeString(snap.ServerName)+"</title>",
-		1,
-	)
+	// Keep supporting older embedded shell templates during a rolling front-end update.
+	templateTitle := "<title>KrickRox</title>"
+	if !strings.Contains(out, templateTitle) {
+		templateTitle = "<title>Silo</title>"
+	}
+	out = strings.Replace(out, templateTitle,
+		"<title>"+html.EscapeString(webDisplayName(snap.ServerName))+"</title>", 1)
 
 	if u := snap.AssetURL(KindFavicon); u != "" {
 		out = strings.Replace(out,
@@ -146,8 +157,8 @@ func RenderManifest(snap Snapshot) []byte {
 	// installed app's identity stable even if start_url changes.
 	m := webManifest{
 		ID:              "/",
-		Name:            snap.ServerName,
-		ShortName:       snap.ServerName,
+		Name:            webDisplayName(snap.ServerName),
+		ShortName:       webDisplayName(snap.ServerName),
 		Icons:           icons,
 		ThemeColor:      snap.ThemeColor(),
 		BackgroundColor: snap.ThemeColor(),
