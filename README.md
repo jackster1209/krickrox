@@ -1,30 +1,29 @@
+<!-- KrickRox downstream branding changes: 2026-12-18. -->
 <p align="center">
-  <img src="assets/icon.png" alt="Silo logo" width="112" height="112">
+  <img src="branding/previews/wordmark-light.png" alt="KrickRox: KR monogram with a creek running through the R" width="320">
 </p>
 
-<h1 align="center">Silo</h1>
+<h1 align="center">KrickRox</h1>
 
-<p align="center">
-  A self-hosted media server for films, series, audiobooks, ebooks, podcasts, and manga.
-</p>
+<p align="center">Your media. Your stream. Your rules.</p>
 
-<p align="center">
-  <a href="https://github.com/Silo-Server/silo-server/releases"><img alt="Latest GitHub release" src="https://img.shields.io/github/v/release/Silo-Server/silo-server?include_prereleases&amp;sort=semver&amp;display_name=tag&amp;style=flat-square&amp;label=release"></a>
-  <a href="https://github.com/orgs/Silo-Server/packages/container/package/silo-server"><img alt="Container image on GHCR" src="https://img.shields.io/badge/container-GHCR-2496ED?style=flat-square&amp;logo=docker&amp;logoColor=white"></a>
-  <a href="https://github.com/Silo-Server/silo-server/actions/workflows/ci.yml"><img alt="Continuous integration" src="https://img.shields.io/github/actions/workflow/status/Silo-Server/silo-server/ci.yml?branch=main&amp;style=flat-square&amp;label=CI"></a>
-  <img alt="Go 1.27" src="https://img.shields.io/badge/Go-1.27-00ADD8?style=flat-square&amp;logo=go&amp;logoColor=white">
-  <img alt="React 19" src="https://img.shields.io/badge/React-19-149ECA?style=flat-square&amp;logo=react&amp;logoColor=white">
-  <a href="LICENSE"><img alt="AGPL-3.0-or-later license" src="https://img.shields.io/badge/license-AGPL--3.0--or--later-555555?style=flat-square"></a>
-</p>
+KrickRox is an independent downstream distribution based on
+[Silo Server](https://github.com/Silo-Server/silo-server). Our goal is to improve
+administrator control and playback fidelity while maintaining compatibility with
+existing clients. KrickRox is not affiliated with or endorsed by Silo Media L.L.C.
+This repository is in its rebranding phase. Downstream playback enhancements
+and automated releases are planned, not included. There is no KrickRox image or
+release in this phase.
 
-<p align="center">
-  <a href="#quick-start">Quick start</a>
-  · <a href="https://siloserver.org/docs">Documentation</a>
-  · <a href="docs/release-versioning.md">Builds &amp; releases</a>
-  · <a href="https://discord.gg/siloserver">Discord</a>
-  · <a href="#supporting-silo">Support Silo</a>
-  · <a href="CONTRIBUTING.md">Contributing</a>
-</p>
+[Branding audit and release gates](docs/branding-audit.md) ·
+[Source license](LICENSE) · [Upstream brand policy](TRADEMARK.md)
+
+## Upstream Silo reference
+
+The documentation, images, community links, support and installation
+instructions below concern **official Silo Server**, not a released KrickRox
+build. For downstream feedback on this phase, use the branding review pull
+request in this fork. Silo’s team does not support KrickRox.
 
 ---
 
@@ -84,7 +83,7 @@ Existing library data is preserved when upgrading.
   </tr>
 </table>
 
-## Quick start
+## Quick start for official Silo
 
 Requires Docker Compose 2.24 or newer. The default Compose file runs the
 omnibus image: Silo with a bundled PostgreSQL (with pgvector) and Redis, plus
@@ -128,7 +127,7 @@ The [user manual](https://siloserver.org/docs) covers the rest, starting with
 storage, GPU acceleration, Meilisearch, external PostgreSQL and Redis,
 transcode nodes, PostgreSQL tuning, backups, and updates.
 
-## Builds and releases
+## Upstream builds and releases
 
 Until the first release, default-branch images carry an ordered `build-N` tag
 and the full commit SHA alongside `latest`. Build numbers order published images;
@@ -141,7 +140,7 @@ defines each tag and the SemVer contract.
 - [Development guide](DEVELOPMENT.md) — source setup, builds, tests, migrations
 - [Settings API](docs/settings-api.md), [Downloads API](docs/downloads-api.md), and [Apple Push Display Token](docs/notifications-push-api.md) — client contracts
 
-## Community and contributions
+## Upstream community and contributions
 
 Questions and discussion: [Discord](https://discord.gg/siloserver).
 Bugs, install problems, and performance issues: the
