@@ -1,0 +1,108 @@
+name: KrickRox follow upstream latest
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a verified build to public GHCR (unchecked is dry-run)
+        type: boolean
+        default: false
+      rebuild:
+        description: Check or rebuild even if that upstream digest is already published
+        type: boolean
+        default: false
+  push:
+    branches: [feat/upstream-latest-actions]
+
+permissions: {}
+concurrency:
+  group: krickrox-follow-upstream-latest
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    if: github.repository == 'jackster1209/krickrox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.detect.outputs.changed }}
+      upstream_rev: ${{ steps.detect.outputs.upstream_rev }}
+      upstream_digest: ${{ steps.detect.outputs.upstream_digest }}
+      upstream_amd64: ${{ steps.detect.outputs.upstream_amd64 }}
+      previous_upstream_rev: ${{ steps.detect.outputs.previous_upstream_rev }}
+      before_digest: ${{ steps.detect.outputs.before_digest }}
+      version: ${{ steps.detect.outputs.version }}
+      source_ref: ${{ steps.detect.outputs.source_ref }}
+    steps:
+      - name: Check public registry and run tracking tests
+        id: detect
+        shell: bash
+        env:
+          REBUILD: ${{ inputs.rebuild || false }}
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/jackster1209/krickrox/$GITHUB_SHA/krickrox/ci"
+          cd "$RUNNER_TEMP"
+          for f in detect.py image.py test_tracking.py; do
+            curl --retry 3 --retry-all-errors --max-time 60 -fsSL "$base/$f" -o "$f"
+          done
+          python3 -m unittest discover -s . -p test_tracking.py
+          python3 detect.py
+      - name: Skip unchanged upstream digest
+        if: steps.detect.outputs.changed == 'false'
+        run: echo 'The upstream version is already covered; no image was built or published.'
+
+  build:
+    needs: detect
+    if: needs.detect.outputs.changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    permissions:
+      contents: write
+      packages: write
+    env:
+      FORK_SHA: ${{ github.sha }}
+      UPSTREAM_REV: ${{ needs.detect.outputs.upstream_rev }}
+      UPSTREAM_DIGEST: ${{ needs.detect.outputs.upstream_digest }}
+      UPSTREAM_AMD64: ${{ needs.detect.outputs.upstream_amd64 }}
+      PREVIOUS_UPSTREAM_REV: ${{ needs.detect.outputs.previous_upstream_rev }}
+      BEFORE_DIGEST: ${{ needs.detect.outputs.before_digest }}
+      VERSION: ${{ needs.detect.outputs.version }}
+      SOURCE_REF: ${{ needs.detect.outputs.source_ref }}
+    steps:
+      - name: Merge exact upstream in isolation and apply the complete patch series
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          control="$RUNNER_TEMP/krickrox-control"
+          mkdir "$control"
+          base="https://raw.githubusercontent.com/jackster1209/krickrox/$FORK_SHA/krickrox/ci"
+          for f in image.py prepare.sh guard.sh publish.sh source-offer.patch; do
+            curl --retry 3 --retry-all-errors --max-time 60 -fsSL "$base/$f" -o "$control/$f"
+          done
+          bash "$control/prepare.sh" "$control" "$RUNNER_TEMP/krickrox-source" "$RUNNER_TEMP/krickrox-evidence"
+
+      - name: Build AMD64 and check startup, PostgreSQL migration, source offer and FFmpeg
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/krickrox-source"
+          image="ghcr.io/jackster1209/krickrox:$VERSION"
+          sh krickrox/release/build-amd64.sh "$image" "$(cat "$RUNNER_TEMP/krickrox-evidence/release-sha")"
+          test "$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          sh krickrox/release/smoke-amd64.sh "$image"
+          printf 'Full patched AMD64 candidate passed startup and migration for upstream `%s`.\n' "$UPSTREAM_REV" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish exact source and then promote verified image to public latest
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          control="$RUNNER_TEMP/krickrox-control"
+          bash "$control/publish.sh" "$control" "$RUNNER_TEMP/krickrox-source"

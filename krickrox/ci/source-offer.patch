@@ -1,0 +1,218 @@
+diff --git a/.dockerignore b/.dockerignore
+index 831f07e85..96fbbc37e 100644
+--- a/.dockerignore
++++ b/.dockerignore
+@@ -14,3 +14,6 @@ silo-darwin-arm64
+ streamapp
+ *.md
+ .playwright-cli/
++!THIRD_PARTY_NOTICES.md
++!TRADEMARK.md
++!branding/NOTICE.md
+diff --git a/Dockerfile b/Dockerfile
+index e2c16407c..993e7f0ef 100644
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -209,3 +209,13 @@ EXPOSE 8080 8096 13378 8094/udp
+ HEALTHCHECK --interval=15s --timeout=5s --start-period=20m --retries=3 \
+     CMD curl -f http://localhost:${PORT:-8080}/api/v1/health || exit 1
+ ENTRYPOINT ["silo"]
++
++# Keep the corresponding source manifest and downstream notices with the image.
++FROM runtime AS krickrox_release
++COPY LICENSE /usr/share/doc/krickrox/LICENSE
++COPY krickrox/release/playback-source.json /usr/share/doc/krickrox/playback-source.json
++COPY web/public/NOTICE /usr/share/doc/krickrox/NOTICE
++COPY web/public/krickrox-source.html /usr/share/doc/krickrox/krickrox-source.html
++COPY THIRD_PARTY_NOTICES.md /usr/share/doc/krickrox/THIRD_PARTY_NOTICES
++COPY TRADEMARK.md /usr/share/doc/krickrox/TRADEMARK
++COPY branding/NOTICE.md /usr/share/doc/krickrox/ARTWORK
+diff --git a/krickrox/release/README.md b/krickrox/release/README.md
+new file mode 100644
+index 000000000..3ee86a8ac
+--- /dev/null
++++ b/krickrox/release/README.md
+@@ -0,0 +1,41 @@
++# KrickRox AMD64 corresponding source
++
++This snapshot is already patched. For an unpatched wrapper checkout use
++[the modular patch runner](../README.md); do not apply the patches again here.
++The [playback manifest](playback-source.json) records merged main, upstream,
++the three ordered patch digests, and the applied tree before release packaging.
++The source commit in the image's OCI revision label identifies this complete
++snapshot, including build instructions and the Source Code links.
++
++Build with Docker Engine and Buildx on an AMD64 host:
++
++```sh
++sh krickrox/release/build-amd64.sh krickrox:local FULL_SOURCE_COMMIT_SHA
++```
++
++For a Git checkout the second argument defaults to HEAD; in a downloaded
++archive pass the full corresponding source commit from the image. This script
++builds a local image only. The inherited Dockerfile uses package mirrors and
++moving base-image tags. Source correspondence is not a guarantee of
++byte-for-byte rebuilds at different times.
++
++This image is the standalone server, not the omnibus image. Run it with
++external PostgreSQL with pgvector and the project's other configured services.
++Use the isolated-stack guidance in the [project documentation](../../README.md)
++and [advanced Compose example](../../docker-compose.advanced.yml). Back up and
++verify an upgrade on disposable data. Pin a digest when rolling back.
++
++The server software is AGPL-3.0-or-later; see [LICENSE](../../LICENSE),
++[third-party notices](../../THIRD_PARTY_NOTICES.md), the [upstream trademark
++policy](../../TRADEMARK.md), and [KrickRox artwork provenance](../../branding/NOTICE.md).
++This is an independent distribution, not an official Silo Server build.
++Source for the Linux FFmpeg build, including its overlay, build scripts and
++pinned inputs, is at [Silo FFmpeg v8.1.3-silo7](https://github.com/Silo-Server/silo-ffmpeg/tree/v8.1.3-silo7).
++System packages retain their installed notices; the Dockerfile lists their
++source repositories. The embedded WebAssembly decoder build inputs are
++documented in the third-party notices.
++
++The server offers source on the sign-in screen and in the profile menu.
++Operators should also give native-only users the same source offer: share
++the server's `/krickrox-source.html` URL with their connection instructions.
++This does not require any change to official clients or their APIs.
+diff --git a/krickrox/release/build-amd64.sh b/krickrox/release/build-amd64.sh
+new file mode 100644
+index 000000000..e2fd1e2c8
+--- /dev/null
++++ b/krickrox/release/build-amd64.sh
+@@ -0,0 +1,25 @@
++#!/bin/sh
++# Build the already-patched source snapshot, not an unmodified fork checkout.
++set -eu
++repository=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
++cd "$repository"
++image=${1:?usage: sh krickrox/release/build-amd64.sh IMAGE_TAG [SOURCE_COMMIT]}
++revision=${2:-$(git rev-parse HEAD)}
++case "$revision" in
++  *[!0123456789abcdef]*|'') echo 'Expected a full source commit SHA' >&2; exit 1;;
++esac
++[ "${#revision}" -eq 40 ]
++[ -f internal/playback/admin_policy.go ]
++[ -f internal/playback/copy_policy.go ]
++[ -f internal/api/handlers/playback_bandwidth_policy.go ]
++grep -qx 'const HasHEVCPolicy = true' internal/playback/policy_hevc.go
++grep -qx 'const HasBandwidthPolicy = true' internal/playback/policy_bandwidth.go
++test -f web/public/krickrox-source.html
++docker buildx build --load --provenance=false --platform linux/amd64 \
++  --build-arg "BUILD_REVISION=$revision" \
++  --label org.opencontainers.image.title=KrickRox \
++  --label org.opencontainers.image.description="Independent downstream of Silo Server; exact source https://github.com/jackster1209/krickrox/tree/$revision" \
++  --label org.opencontainers.image.source=https://github.com/jackster1209/krickrox \
++  --label org.opencontainers.image.licenses=AGPL-3.0-or-later \
++  --label "org.opencontainers.image.revision=$revision" \
++  --tag "$image" .
+diff --git a/krickrox/release/smoke-amd64.sh b/krickrox/release/smoke-amd64.sh
+new file mode 100644
+index 000000000..ba395b356
+--- /dev/null
++++ b/krickrox/release/smoke-amd64.sh
+@@ -0,0 +1,52 @@
++#!/bin/sh
++# Test with an isolated database; never use credentials or mounts from a stack.
++set -eu
++image=${1:?usage: sh krickrox/release/smoke-amd64.sh IMAGE_TAG}
++suffix="krickrox-smoke-$$"
++db="$suffix-db"
++app="$suffix-app"
++cleanup() {
++  docker rm -f -v "$app" "$db" >/dev/null 2>&1 || true
++  docker network rm "$suffix" >/dev/null 2>&1 || true
++}
++trap cleanup EXIT
++docker network create "$suffix" >/dev/null
++docker run -d --name "$db" --network "$suffix" \
++  -e POSTGRES_DB=smoke -e POSTGRES_USER=smoke -e POSTGRES_PASSWORD=smoke-local-only \
++  pgvector/pgvector:pg18 postgres -c shared_preload_libraries=pg_stat_statements >/dev/null
++ready=0
++for n in $(seq 1 90); do
++  if docker exec "$db" pg_isready -U smoke -d smoke -h 127.0.0.1 >/dev/null 2>&1; then
++    ready=1
++    break
++  fi
++  sleep 1
++done
++[ "$ready" -eq 1 ] || { docker logs "$db"; exit 1; }
++
++docker run -d --name "$app" --network "$suffix" -p 127.0.0.1::8080 \
++  -e "DATABASE_URL=postgres://smoke:smoke-local-only@$db:5432/smoke?sslmode=disable" \
++  -e SECRET_KEY=krickrox-disposable-ci-only-key-1234567890 -e SILO_SYNC_ENABLED=false \
++  "$image" >/dev/null
++base="http://$(docker port "$app" 8080/tcp)"
++ready=0
++for n in $(seq 1 180); do
++  if curl -fsS --max-time 3 "$base/api/v1/health" >/dev/null 2>&1; then
++    ready=1
++    break
++  fi
++  test "$(docker inspect -f '{{.State.Running}}' "$app")" = true || break
++  sleep 2
++done
++[ "$ready" -eq 1 ] || { docker logs --tail 120 "$app"; exit 1; }
++curl -fsS "$base/" | grep -F '<title>KrickRox</title>'
++curl -fsS "$base/krickrox-source.html" | grep -F 'Download the corresponding KrickRox source'
++test "$(docker exec "$db" psql -U smoke -d smoke -tAc 'select count(*) from goose_db_version where version_id = 20261214022924 and is_applied')" = 1
++docker exec "$app" sh -ec '
++  for notice in LICENSE NOTICE THIRD_PARTY_NOTICES TRADEMARK ARTWORK playback-source.json; do
++    test -s /usr/share/doc/krickrox/"$notice"
++  done
++  ffmpeg -version >/dev/null
++  ffprobe -version >/dev/null
++'
++printf '%s\n' 'Verified integrated startup, policy migration, branded shell, public source-offer route, shipped notices, ffmpeg and ffprobe.'
+diff --git a/web/public/krickrox-source.html b/web/public/krickrox-source.html
+new file mode 100644
+index 000000000..801374185
+--- /dev/null
++++ b/web/public/krickrox-source.html
+@@ -0,0 +1,16 @@
++<!doctype html>
++<html lang="en">
++  <meta charset="utf-8">
++  <meta name="viewport" content="width=device-width, initial-scale=1">
++  <meta name="referrer" content="no-referrer">
++  <title>KrickRox corresponding source</title>
++  <main>
++    <h1>KrickRox corresponding source</h1>
++    <p>KrickRox is an independent distribution based on Silo Server. It is not an official Silo build.</p>
++    <p><a href="https://github.com/jackster1209/krickrox/archive/refs/heads/source/dbc00c2859d7-amd64-v1.tar.gz" rel="noreferrer">Download the corresponding KrickRox source</a> at no charge.</p>
++    <ul>
++      <li><a href="https://github.com/jackster1209/krickrox/tree/source/dbc00c2859d7-amd64-v1/krickrox/release" rel="noreferrer">Build and installation instructions, license, and release provenance</a></li>
++      <li><a href="https://github.com/Silo-Server/silo-ffmpeg/tree/v8.1.3-silo7" rel="noreferrer">Bundled FFmpeg source and build scripts</a></li>
++    </ul>
++  </main>
++</html>
+diff --git a/web/src/components/AppSidebar.tsx b/web/src/components/AppSidebar.tsx
+index 71ba98186..eb85655e1 100644
+--- a/web/src/components/AppSidebar.tsx
++++ b/web/src/components/AppSidebar.tsx
+@@ -1243,6 +1243,10 @@ export default function AppSidebar({ onNavigate, collapsed = false, swap }: AppS
+                 {t("web.shell.sidebar.settings")}
+               </DropdownMenuItem>
+ 
++              <DropdownMenuItem asChild className="gap-2.5 rounded-lg px-2.5 py-2 text-[0.8125rem]">
++                <a href="/krickrox-source.html">KrickRox source code</a>
++              </DropdownMenuItem>
++
+               <DropdownMenuSeparator />
+ 
+               <div className="flex flex-col gap-1 pt-0.5">
+diff --git a/web/src/pages/Login.tsx b/web/src/pages/Login.tsx
+index 2dfd2ff5e..f304c44b4 100644
+--- a/web/src/pages/Login.tsx
++++ b/web/src/pages/Login.tsx
+@@ -772,6 +772,11 @@ export default function Login() {
+               })}
+             </p>
+           )}
++          <p className="text-muted-foreground text-center text-sm">
++            <a href="/krickrox-source.html" className="underline hover:no-underline">
++              KrickRox source code
++            </a>
++          </p>
+         </CardContent>
+       </Card>
+     </main>
