@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useHasUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import { useAdminMessages, useT } from "@/i18n";
+import { PRODUCT_NAME } from "@/lib/documentTitle";
 import "@/styles/admin-settings.css";
 import "@/styles/setup-wizard.css";
 
@@ -68,8 +69,8 @@ function WizardContent() {
           <div className="setup-brand">
             <SiloBrand variant="mark" className="size-9" />
             <span>
-              {/* eslint-disable-next-line formatjs/no-literal-string-in-jsx -- brand wordmark */}
-              <span className="setup-brand-name">Silo</span>
+              {/* KrickRox branding change, 2026-12-18. */}
+              <span className="setup-brand-name">{PRODUCT_NAME}</span>
               <span className="setup-brand-sub">{t("web.setup.wizard.brandSubtitle")}</span>
             </span>
           </div>
