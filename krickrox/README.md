@@ -1,0 +1,146 @@
+# Playback for KrickRox
+
+**An ordinary checkout and the upstream build targets produce branded stock Silo.**
+Run `./krickrox/playback build --output ../krickrox-build` to build the server
+and embedded web app with both options. Use a clean full clone, Python 3.10+,
+Git, make and the Go, libvips, WebP, Node and pinned pnpm dependencies in the
+upstream build instructions. The output directory must be new. The command
+produces a local binary, source archive and manifest. It has no publication step.
+
+## Source and testing
+
+The runner reads committed inputs. It verifies the upstream ancestor, exact
+series and SHA-256 checksums, applies each patch with `git apply --check --index`
+then `git apply --index` in a fresh detached worktree, checks the capabilities
+and commits the result locally before archiving or building. On failure it
+discards that worktree. An intentional partial profile is for development only.
+The build accepts only full. Hashes detect drift. Review changes to the runner, manifest and patches together.
+
+```sh
+for p in stock core hevc bandwidth full
+do
+  ./krickrox/playback verify --profile "$p" || exit 1
+  ./krickrox/playback test --profile "$p" || exit 1
+done
+./krickrox/playback archive --output ../review-source
+```
+
+Set SILO_TEST_DATABASE_URL to an isolated disposable PostgreSQL with pgvector
+migrated by the corresponding source. Database tests may skip without it.
+Use separate databases for stock and patched sources. Never point these
+commands at a live server. The test command runs focused Go tests. For full
+review, extract the archive in an empty directory and use the project validation
+instructions, including race tests, API and fixture checks, the administrator
+Vitest suite, lint and production web build. Use a Git worktree for targets
+that inspect history.
+
+The manifest records the public base, upstream, ordered patch digests, profile,
+local commit and tree. Build output also records tool versions, flags and hashes.
+To reproduce the source, check out the public base, run the archive command
+with the same upstream and profile, and compare tree IDs and patch hashes.
+Keep the manifest and matching archive with a binary. Toolchain, system library
+and environment changes can affect binary bytes.
+
+| Patch | Changes and review targets | Retirement condition |
+| --- | --- | --- |
+| 010 policy core | Attempt and audit schema, planstore, handler snapshots, acting-admin API, generated contract and web controls | Retire both features first and review a separate data migration |
+| 020 HEVC copy | Playback planner, copy decoder, level bound, handler diagnostics and tests | Stock passes the same TV cases with equivalent controls |
+| 030 bandwidth | Connection handling, settings projection, probe recommendations and replan intent | Stock meets remote playback and recovery requirements |
+
+Both options depend only on core. Use `git apply --stat krickrox/patches/020-hevc-copy.patch`
+for the exact file list of a patch. The last integration target is upstream
+`c010f9d0b48cd1f3ddeed5a87b2025028640d1c1`. Check the corresponding review
+report for results and outstanding hardware tests.
+
+## Administration
+
+In Admin, use Devices for defaults, a user detail page for an account or a
+device detail page for that account's registered receiver. Live activity shows
+the saved decision. The acting administrator API is in [admin-api](../docs/admin-api.md).
+Each edit appends a revision. Reload after a stale write. Each field uses device,
+then account, then global, then stock. Automatic and Reported explicitly cancel
+a broader setting. A device rule needs a matching active login on that account.
+Profiles on one login share the account policy. Verify enrollment after identity
+changes. Reset device rules before transferring a device.
+
+A new start pins its decision. Replays, seeks and recovery keep that attempt.
+A legacy empty snapshot uses stock behavior. End the attempt and start again
+to pick up an edit. Removing a module hides its controls and rejects edits to
+its fields. Other edits preserve stored dormant values, which can take effect
+again when the module returns. Zero measurements can mean evidence was absent.
+
+* **HEVC** changes original-video eligibility only. For a 40,300 kbps source
+  blocked by a 40,000 kbps decoder, test an 80,000 kbps decoder limit on that
+  receiver first. The separate device level bitrate exception only affects the
+  existing exact hardware, same-family level test. No explicit limit removes
+  the reported bitrate bound only. Profile, dimensions, sample rate, frame
+  rate, bit depth, output HDR limits and the other codec tests still apply.
+  Offline validation and encode targets keep their original checks.
+* **Automatic** retains stock estimate, connection and learned-limit behavior,
+  including the Direct lone-sample rule. **Advisory** records observations and
+  eligible learning without imposing automatic estimates. **Disabled** also
+  suppresses new automatic restrictions and automatic probe recommendations.
+  Clients can still run probes. Manual tests and grouped accounting are unchanged.
+  An explicit quality, cellular, group, access or server limit still applies.
+  Returning to Automatic may reactivate a stored limit. Clear it explicitly if
+  necessary. A route over Direct and a Direct Play recipe are distinct.
+  A genuine path change can reuse a recipe once. An unchanged estimate-only
+  retry must leave the current stream intact.
+
+## Upgrades and rollback
+
+Core retains Goose version 20261214022924. The project's provider enables
+out-of-order migrations. On stock through 20261216130210 it applies the missing
+version once. An installation that recorded it keeps its table, revision IDs,
+actor and timestamps, scope index, account foreign key and JSONB decisions.
+All profiles containing core use the same schema. On staging, inspect
+`goose_db_version`, `playback_policy_revisions` and
+`playback_v3_attempts.policy_decision` before and after startup. Verify
+one applied row for the policy version, inspect index and constraint definitions,
+and compare ordered audit rows. Stop on unexpected schema drift.
+
+Retain the previous tested binary or image and a verified pre-upgrade backup.
+For a policy incident reset the affected scopes and start fresh sessions.
+For a code rollback restore a matched pair on staging first. Stock restore
+validation can reject a backup containing an unknown version. The original
+down migration destroys policy data. Never use it to turn a feature off.
+
+## Maintenance and release checks
+
+1. Fetch upstream read-only. Record the full SHA and merge it on a temporary
+   branch from public main. Review branding as ordinary history. Run verify
+   with `--upstream SHA` on the resulting clean commit. Inspect each reported
+   path against the upstream change. Stop at the first conflict.
+2. On a separate repair branch use `git am -3` only to investigate and
+   resolve the behavior manually. Keep one reviewed commit per patch. Check
+   attempt storage, watch-party preparation, Direct recovery and probe
+   accounting. Regenerate OpenAPI and web types with the Makefile. For locales
+   use a clean silo-translations checkout at the revision matching
+   `.silo-translations` (currently `9db429a97931139c0d8b198ae5137e33254f987e`).
+   Run `npm ci --omit=dev --ignore-scripts` there. Run the applied tree's
+   `python3 krickrox/catalog/catalog.py PATH_TO_CATALOG`, then
+   `make -C PATH_TO_CATALOG generate OUT=ABSOLUTE_DIR VERSION=2026.12.14-9db429a`.
+   Compare the generated web subtree to the applied tree. Keep the original
+   release pin as the base for the overlay. Review every duplicate key before
+   updating the pin. The overlay includes English and generated pseudo locales.
+3. Export each affected commit using `git format-patch -1 --full-index --binary
+   --no-signature --stdout COMMIT` and review all headers and assets. From
+   krickrox/patches run `sha256sum $(cat series) > SHA256SUMS` after review.
+   Adding or retiring a patch also requires updating the runner allowlist,
+   capability assertions, supported profiles, pinned upstream and tests.
+   Keep a single source of changes in this directory. Retest both optional
+   patches directly after core and all five configurations from scratch.
+4. Future automation should fetch and check with read-only permissions, separate
+   untrusted builds from any PR authoring, and require human review after every
+   base change. No automatic merge or deployment. Review inherited publication
+   triggers before tags or releases. A tag must never publish stock as a patched
+   build. Keep the [branding and source availability gates](../docs/branding-audit.md),
+   AGPL notices, third-party notices, native identity and trademark restrictions.
+5. Test signed Apple, Android TV, Roku and web clients on staging before release.
+   Check discovery, sign-in, enrollment, two accounts and concurrent devices,
+   Direct path failover, remux seeks, audio and subtitle changes and restart.
+   Use a compatible TV for the 40.3 Mbps case and incompatible HDR and profile
+   controls. On Roku replay the same title and link in all modes. Inspect raw
+   estimates, selected versions, repeated buffering, learned state, manual caps
+   and a sustained remote session. A dashboard number alone cannot establish
+   what the client sent. Clients can impose their own limits or retry behavior.

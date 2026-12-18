@@ -11,9 +11,10 @@ KrickRox is an independent downstream distribution based on
 [Silo Server](https://github.com/Silo-Server/silo-server). Our goal is to improve
 administrator control and playback fidelity while maintaining compatibility with
 existing clients. KrickRox is not affiliated with or endorsed by Silo Media L.L.C.
-This repository is in its rebranding phase. Downstream playback enhancements
-and automated releases are planned, not included. There is no KrickRox image or
-release in this phase.
+
+**A plain checkout builds branded stock Silo.** For the playback features run
+`./krickrox/playback build --output ../krickrox-build`. See the
+[playback guide](krickrox/README.md) for dependencies, testing and rollback.
 
 [Branding audit and release gates](docs/branding-audit.md) ·
 [Source license](LICENSE) · [Upstream brand policy](TRADEMARK.md)

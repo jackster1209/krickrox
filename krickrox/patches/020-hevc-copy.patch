@@ -1,0 +1,371 @@
+From dc563e5c2d3c27cd3154be123771096fe7bbdf95 Mon Sep 17 00:00:00 2001
+From: KrickRox maintainers <maintainers@krickrox.invalid>
+Date: Fri, 18 Dec 2026 03:02:03 -0500
+Subject: [PATCH] Allow bounded registered-device HEVC overrides for original
+ video
+
+---
+ .../api/handlers/playback_hevc_policy_test.go | 84 +++++++++++++++++++
+ internal/api/handlers/playback_policy.go      |  1 +
+ internal/api/handlers/playback_v3.go          |  1 +
+ internal/playback/candidate_video_v3.go       |  2 +-
+ internal/playback/capabilities_v3.go          | 20 +++--
+ internal/playback/copy_policy.go              | 62 ++++++++++++++
+ internal/playback/copy_policy_test.go         | 54 ++++++++++++
+ internal/playback/plan_v3.go                  |  4 +-
+ internal/playback/policy_hevc.go              |  2 +-
+ 9 files changed, 222 insertions(+), 8 deletions(-)
+ create mode 100644 internal/api/handlers/playback_hevc_policy_test.go
+ create mode 100644 internal/playback/copy_policy.go
+ create mode 100644 internal/playback/copy_policy_test.go
+
+diff --git a/internal/api/handlers/playback_hevc_policy_test.go b/internal/api/handlers/playback_hevc_policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9d1e19d32329731c1ffa91b653ba21db7cadde0
+--- /dev/null
++++ b/internal/api/handlers/playback_hevc_policy_test.go
+@@ -0,0 +1,84 @@
++package handlers
++
++import (
++	"github.com/Silo-Server/silo-server/internal/playback"
++	"testing"
++)
++
++func TestPlaybackPolicyCopyAndCaps(t *testing.T) {
++	for _, tc := range []struct {
++		name, network, mode                          string
++		rate, level, custom, advanced, estimate, cap int
++		copy, sibling                                bool
++	}{
++		{"device 80 Mbps", "automatic", "override", 40300, 153, 80000, 0, 0, 0, true, false},
++		{"over device limit", "automatic", "override", 80001, 153, 80000, 0, 0, 0, false, false},
++		{"upstream", "", "", 40300, 153, 0, 0, 0, 0, false, false},
++		{"override", "advisory", "override", 40300, 153, 80000, 0, 12000, 0, true, false},
++		{"disabled", "disabled", "override", 40300, 153, 80000, 0, 12000, 0, true, false},
++		{"automatic", "automatic", "override", 40300, 153, 80000, 0, 12000, 0, true, true},
++		{"cap", "advisory", "unlimited", 40300, 153, 0, 0, 12000, 10000, true, true},
++		{"level", "advisory", "unlimited", 40300, 156, 0, 0, 0, 0, false, false},
++		{"exception", "advisory", "override", 40300, 156, 80000, 80000, 0, 0, true, false},
++		{"level cap", "advisory", "override", 40300, 156, 80000, 40000, 0, 0, false, false},
++		{"different family", "disabled", "unlimited", 40300, 180, 0, 150000, 0, 0, false, false},
++		{"high", "disabled", "override", 100000, 153, 150000, 0, 0, 0, true, false},
++		{"over", "disabled", "override", 150001, 153, 150000, 0, 0, 0, false, false},
++		{"viewer cap", "disabled", "override", 40300, 153, 80000, 0, 0, 3000, false, false},
++	} {
++		if !playback.HasBandwidthPolicy && tc.estimate > 0 && tc.network != "automatic" {
++			continue
++		}
++		t.Run(tc.name, func(t *testing.T) {
++			h, source, alt, req := cellularMultiVersionFixtureV3(t)
++			source.Bitrate, source.VideoTracks[0].Bitrate, source.VideoTracks[0].Level = tc.rate, tc.rate, tc.level
++			req.Capabilities.VideoDecode[0].MaxBitrateKbps = 40000
++			// Pin single-source cases. Otherwise upstream may legitimately
++			// copy an unrelated compatible sibling after rejecting HEVC.
++			if tc.estimate == 0 {
++				req.AllowAlternateVersions = new(false)
++			}
++			if tc.estimate > 0 {
++				req.BandwidthEstimateKbps = &tc.estimate
++			}
++			if tc.cap > 0 {
++				req.BandwidthCapKbps = &tc.cap
++			}
++			if tc.network != "" {
++				h.PolicyReader = &testPolicyReader{policy: playback.AdminPolicy{Registered: true, PolicyRule: playback.PolicyRule{Network: tc.network, HEVC: tc.mode, DecoderKbps: tc.custom, LevelKbps: tc.advanced}}}
++			}
++			started, err := h.startPlaybackV2ForTest(t, req)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if started.PlaybackPlan == nil {
++				if tc.copy {
++					t.Fatalf("unexpected refusal %+v", started.Terminal)
++				}
++				return
++			}
++			defer h.tm.CloseTranscodeSession(started.SessionID, "")
++			rec, err := h.PlanStoreV3.GetAttempt(t.Context(), started.SessionID)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if rec.PolicyDecision.VideoCopied != tc.copy || (rec.EffectiveMediaFileID == alt.ID) != tc.sibling || rec.NormalizedRequest.Capabilities.VideoDecode[0].MaxBitrateKbps != 40000 {
++				t.Fatalf("decision %+v recipe %s", rec.PolicyDecision, rec.FrozenRecipe.TargetVideoCodec)
++			}
++			if tc.copy && rec.FrozenRecipe.PlayMethod != playback.PlayDirect && rec.FrozenRecipe.TargetVideoCodec != "copy" {
++				t.Fatalf("unexpected video recipe %s", rec.FrozenRecipe.TargetVideoCodec)
++			}
++		})
++	}
++}
++
++func TestPlaybackPolicyRetainsHDRRefusal(t *testing.T) {
++	h, _, _, req := cellularMultiVersionFixtureV3(t)
++	h.PolicyReader = &testPolicyReader{policy: playback.AdminPolicy{PolicyRule: playback.PolicyRule{Network: "advisory"}}}
++	req.QualityPreference = "480p"
++	req.AllowAlternateVersions = new(false)
++	started, err := h.startPlaybackV2ForTest(t, req)
++	if err != nil || started.Terminal == nil || started.Terminal.Reason != "hdr_transcode_unsupported" {
++		t.Fatalf("missing HDR safety refusal %v %+v", err, started.Terminal)
++	}
++}
+diff --git a/internal/api/handlers/playback_policy.go b/internal/api/handlers/playback_policy.go
+index 39bdc8f8d5eabf8b401b67c8b644ed4285001b59..67b8f1b7a94c6b98fe398183fc983ef29babb8a0 100644
+--- a/internal/api/handlers/playback_policy.go
++++ b/internal/api/handlers/playback_policy.go
+@@ -94,6 +94,7 @@ func policyRecord(ctx context.Context, rec *playback.AttemptRecordV3) {
+ 	d.Decision, d.Delivery = plan.DecisionReason, string(plan.Delivery)
+ 	d.VideoCopied = d.SourceCodec != "" && (recipe.PlayMethod == playback.PlayDirect || playback.ResolvePlannedOutputV3(plan, recipe.PlayMethod, recipe.SourceVideoCodec, recipe.TargetVideoCodec, "").ClearsVideoTarget)
+ 	d.Adaptation = strings.Join(recipe.AdaptationReasons, ", ")
++	d.DescribeDecoder(plan.Source, req)
+ 	rec.PolicyDecision = d
+ }
+ 
+diff --git a/internal/api/handlers/playback_v3.go b/internal/api/handlers/playback_v3.go
+index 25f94159a4427b50f749c7bc1d558e4b6d7fa275..9853aeaa52925b0d37a39b1ab6a00894db649e07 100644
+--- a/internal/api/handlers/playback_v3.go
++++ b/internal/api/handlers/playback_v3.go
+@@ -2040,6 +2040,7 @@ func (h *PlaybackHandler) plannerInputV3(ctx context.Context, p planningV3, req
+ // listed file's downloaded subtitles.
+ func (h *PlaybackHandler) plannerInputWithSubtitlesV3(ctx context.Context, p planningV3, req playback.StartRequestV3, file *models.MediaFile, audioIndex int, additional []playback.SubtitleInventoryEntryV3) playback.PlannerInputV3 {
+ 	return playback.PlannerInputV3{
++		CopyPolicy:           policyDecision(ctx).Policy,
+ 		Request:              req,
+ 		RequestedFile:        p.plannerRequestedFile,
+ 		EffectiveFile:        file,
+diff --git a/internal/playback/candidate_video_v3.go b/internal/playback/candidate_video_v3.go
+index a2e10f1a0fb32667f40ee94f1ab07b0a8ed78b7d..d71d16ad41f9246ed7a87215ba573374161856db 100644
+--- a/internal/playback/candidate_video_v3.go
++++ b/internal/playback/candidate_video_v3.go
+@@ -97,7 +97,7 @@ func (p *candidatePlannerV3) videoFacts() *PlannerResultV3 {
+ 			f.quality.BitrateKbps = min(f.quality.BitrateKbps, capKbps)
+ 		}
+ 	}
+-	videoOK, evidenceInsufficient := videoEligibleV3(source, request)
++	videoOK, evidenceInsufficient := videoCopyEligibleV3(source, request, in.CopyPolicy)
+ 	if quirk, ok := high10DecodeOverrideV3(source, request); !videoOK && ok {
+ 		videoOK, f.high10 = true, quirk
+ 	}
+diff --git a/internal/playback/capabilities_v3.go b/internal/playback/capabilities_v3.go
+index 1a1e3de0a2ea5205e0082f5bc427729941a6468b..895d1fb18de94571ff73081b882bf5212242986c 100644
+--- a/internal/playback/capabilities_v3.go
++++ b/internal/playback/capabilities_v3.go
+@@ -122,6 +122,13 @@ const h264BaselineProfileV3 = "baseline"
+ // An exact decoder's frame rate may trade against its size up to
+ // maxTradedFrameRateV3 (see decoderTakesFrameV3).
+ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, bool) {
++	return videoCopyEligibleV3(source, request, AdminPolicy{})
++}
++
++func videoCopyEligibleV3(source SourceDescriptorV3, request StartRequestV3, policy AdminPolicy) (bool, bool) {
++	if !policy.Registered {
++		policy = AdminPolicy{}
++	}
+ 	if !routeVideoMetadataCompleteV3(source) {
+ 		return false, false
+ 	}
+@@ -143,7 +150,7 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
+ 				continue
+ 			}
+ 			named = true
+-			if videoDecodeTakesSourceV3(capability, source, false, false, false) {
++			if videoDecodeTakesSourceV3(policy.copyDecoder(capability), source, false, false, false, 0) {
+ 				return true, false
+ 			}
+ 		}
+@@ -166,7 +173,7 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
+ 			rateAtMaxSize := request.Capabilities.VideoEvidence == EvidenceExactV3 &&
+ 				source.FrameRate <= maxTradedFrameRateV3+0.01
+ 			hevcLevelInFamily := request.Capabilities.VideoEvidence == EvidenceExactV3 && capability.Hardware
+-			if videoDecodeTakesSourceV3(capability, source, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily) {
++			if videoDecodeTakesSourceV3(policy.copyDecoder(capability), source, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily, policy.LevelKbps) {
+ 				return true, false
+ 			}
+ 		}
+@@ -184,14 +191,14 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
+ // source trade frame rate against size as decoderTakesFrameV3 describes;
+ // otherwise the entry's rate is absolute. hevcLevelInFamily lets an HEVC
+ // level tag exceed the entry's levels as hevcLevelFitsDecoderV3 describes.
+-func videoDecodeTakesSourceV3(capability VideoDecodeCapabilityV3, source SourceDescriptorV3, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily bool) bool {
++func videoDecodeTakesSourceV3(capability VideoDecodeCapabilityV3, source SourceDescriptorV3, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily bool, levelKbps int) bool {
+ 	if !skipProfileLevel {
+ 		if len(capability.Profiles) > 0 && !videoProfileSupportedV3(source.VideoCodec, source.VideoProfile, capability.Profiles) {
+ 			return false
+ 		}
+ 		if len(capability.Levels) > 0 {
+ 			levelFits := (source.VideoLevel > 0 && containsAtLeastV3(capability.Levels, source.VideoLevel)) ||
+-				(hevcLevelInFamily && hevcLevelFitsDecoderV3(source, slices.Max(capability.Levels)))
++				(hevcLevelInFamily && hevcLevelFitsDecoderV3(source, slices.Max(capability.Levels), levelKbps))
+ 			if !levelFits {
+ 				return false
+ 			}
+@@ -241,13 +248,16 @@ var hevcLevelLimitsV3 = map[int]hevcLevelLimitV3{
+ // The stored frame rate is an average too, so a variable-rate stream could
+ // hide faster stretches: the sample rate is checked at no less than
+ // maxTradedFrameRateV3.
+-func hevcLevelFitsDecoderV3(source SourceDescriptorV3, decoderLevel int) bool {
++func hevcLevelFitsDecoderV3(source SourceDescriptorV3, decoderLevel, levelKbps int) bool {
+ 	sourceLimit, sourceKnown := hevcLevelLimitsV3[source.VideoLevel]
+ 	decoderLimit, decoderKnown := hevcLevelLimitsV3[decoderLevel]
+ 	if !strings.EqualFold(source.VideoCodec, transcodeCodecHEVC) || !sourceKnown || !decoderKnown ||
+ 		sourceLimit.maxLumaPs != decoderLimit.maxLumaPs {
+ 		return false
+ 	}
++	if levelKbps > 0 {
++		decoderLimit.maxBRKbps = levelKbps
++	}
+ 	lumaPs := source.Width * source.Height
+ 	frameRate := max(source.FrameRate, maxTradedFrameRateV3)
+ 	return lumaPs > 0 && lumaPs <= decoderLimit.maxLumaPs &&
+diff --git a/internal/playback/copy_policy.go b/internal/playback/copy_policy.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..50f8c5e5a595f44d14b81e7ba9558538448f1d00
+--- /dev/null
++++ b/internal/playback/copy_policy.go
+@@ -0,0 +1,62 @@
++package playback
++
++import (
++	"slices"
++	"strings"
++)
++
++// An entry is a value copy. Its slices, the request and the HEVC table
++// remain untouched, including during concurrent alternate comparisons.
++func (p AdminPolicy) copyDecoder(c VideoDecodeCapabilityV3) VideoDecodeCapabilityV3 {
++	if !p.Registered || !strings.EqualFold(c.Codec, transcodeCodecHEVC) {
++		return c
++	}
++	switch p.HEVC {
++	case "override":
++		c.MaxBitrateKbps = p.DecoderKbps
++	case "unlimited":
++		c.MaxBitrateKbps = 0
++	}
++	return c
++}
++
++// DescribeDecoder records the first matching entry that admits this source,
++// or the final rejection when no eligible decoder did.
++func (d *PolicyDecision) DescribeDecoder(s SourceDescriptorV3, r StartRequestV3) {
++	if hdr := nativeOutputHDRV3(r); hdr != nil {
++		d.HDR10Kbps = hdr.HDR10MaxBitrateKbps
++	}
++	if !strings.EqualFold(s.VideoCodec, transcodeCodecHEVC) {
++		d.DecoderEvidence = "not_hevc"
++		return
++	}
++	d.DecoderEvidence = "no_eligible_entry"
++	for _, raw := range r.Capabilities.VideoDecode {
++		if !strings.EqualFold(raw.Codec, s.VideoCodec) {
++			continue
++		}
++		exact := r.Capabilities.VideoEvidence == EvidenceExactV3
++		declared := r.Capabilities.VideoEvidence == EvidenceDeclaredV3
++		if !declared && !raw.Hardware && !HasFeatureV3(r.ClientFeatures, FeatureSoftwareVideoDecodeV3) {
++			continue
++		}
++		entry := d.Policy.copyDecoder(raw)
++		d.ReportedDecoderKbps, d.EffectiveDecoderKbps = raw.MaxBitrateKbps, entry.MaxBitrateKbps
++		d.DecoderLevel, d.ReportedLevelKbps, d.EffectiveLevelKbps = 0, 0, 0
++		if len(raw.Levels) > 0 {
++			d.DecoderLevel = slices.Max(raw.Levels)
++			if exact && raw.Hardware && s.VideoLevel > d.DecoderLevel {
++				d.ReportedLevelKbps = hevcLevelLimitsV3[d.DecoderLevel].maxBRKbps
++				d.EffectiveLevelKbps = d.ReportedLevelKbps
++				if d.Policy.LevelKbps > 0 && d.Policy.Registered && d.ReportedLevelKbps > 0 {
++					d.EffectiveLevelKbps = d.Policy.LevelKbps
++				}
++			}
++		}
++		d.DecoderEvidence = "entry_rejected"
++		if videoDecodeTakesSourceV3(entry, s, r.Capabilities.VideoEvidence == EvidencePlatformAttestedV3 && raw.Hardware, exact && s.FrameRate <= maxTradedFrameRateV3+0.01, exact && raw.Hardware, d.Policy.LevelKbps) {
++			d.DecoderEvidence = "entry_fits"
++			return
++		}
++	}
++}
+diff --git a/internal/playback/copy_policy_test.go b/internal/playback/copy_policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3ad89eaf8503e0df3f573bc9a5e6716de0160bc
+--- /dev/null
++++ b/internal/playback/copy_policy_test.go
+@@ -0,0 +1,54 @@
++package playback
++
++import "testing"
++
++func TestCopyPolicyKeepsOtherDecoderConstraints(t *testing.T) {
++	p := AdminPolicy{Registered: true, PolicyRule: PolicyRule{HEVC: "unlimited", LevelKbps: 150000}}
++	r := validStartRequestV3()
++	r.Capabilities.VideoEvidence = EvidenceExactV3
++	c := VideoDecodeCapabilityV3{Codec: "hevc", Hardware: true, Profiles: []string{"main 10"}, Levels: []int{153}, BitDepths: []int{10}, MaxWidth: 3840, MaxHeight: 2160, MaxFrameRate: 60, MaxBitrateKbps: 40000}
++	r.Capabilities.VideoDecode = []VideoDecodeCapabilityV3{c}
++	s := SourceDescriptorV3{VideoCodec: "hevc", VideoProfile: "main 10", VideoLevel: 156, BitDepth: 10, BitrateKbps: 40300, Width: 3840, Height: 2160, FrameRate: 24, DynamicRange: "sdr"}
++	if ok, _ := videoCopyEligibleV3(s, r, p); !ok {
++		t.Fatal("positive control")
++	}
++	if ok, _ := videoEligibleV3(s, r); ok || r.Capabilities.VideoDecode[0].MaxBitrateKbps != 40000 {
++		t.Fatal("shared encode/offline helper or evidence changed")
++	}
++	for _, change := range []func(*SourceDescriptorV3){
++		func(s *SourceDescriptorV3) { s.VideoProfile = "main 12" },
++		func(s *SourceDescriptorV3) { s.VideoLevel = 180 },
++		func(s *SourceDescriptorV3) { s.VideoLevel = 157 },
++		func(s *SourceDescriptorV3) { s.Width = 4096 },
++		func(s *SourceDescriptorV3) { s.Height = 2400 },
++		func(s *SourceDescriptorV3) { s.BitDepth = 12 },
++		func(s *SourceDescriptorV3) { s.FrameRate = 120 },
++		func(s *SourceDescriptorV3) { s.VideoCodec = "av1" },
++		func(s *SourceDescriptorV3) { s.BitrateKbps = 0 },
++	} {
++		bad := s
++		change(&bad)
++		if ok, _ := videoCopyEligibleV3(bad, r, p); ok {
++			t.Fatalf("incompatible source %+v", bad)
++		}
++	}
++	// A decoder exception cannot raise an independent output HDR10 ceiling.
++	s.DynamicRange = "hdr10"
++	r.ClientPlaybackContext.Output.Display = nil
++	r.ClientPlaybackContext.Output.HDRDetails = &HDRCapabilitiesV3{HDR10: true, HDR10MaxBitrateKbps: 40000}
++	if ok, _ := videoCopyEligibleV3(s, r, p); !ok {
++		t.Fatal("expected decoder bitrate exception")
++	}
++	if ok, _ := outputRangeEligibleV3(s, r); ok {
++		t.Fatal("decoder exception changed output HDR10 limit")
++	}
++	r.ClientPlaybackContext.Output.HDRDetails.HDR10MaxBitrateKbps = 41000
++	if ok, _ := outputRangeEligibleV3(s, r); !ok {
++		t.Fatal("HDR10 fixture did not admit compatible output")
++	}
++	s.DynamicRange = "sdr"
++	r.Capabilities.VideoDecode[0].Hardware = false
++	if ok, _ := videoCopyEligibleV3(s, r, p); ok {
++		t.Fatal("software inherited hardware level exception")
++	}
++}
+diff --git a/internal/playback/plan_v3.go b/internal/playback/plan_v3.go
+index ed68cd690dda954dffcf07ce201c27efbdd67553..564880a0eab8684f36f95734b691ab2b1d842917 100644
+--- a/internal/playback/plan_v3.go
++++ b/internal/playback/plan_v3.go
+@@ -60,7 +60,9 @@ const (
+ )
+ 
+ type PlannerInputV3 struct {
+-	Request StartRequestV3
++	// CopyPolicy only governs original video. It is never supplied by a client.
++	CopyPolicy AdminPolicy
++	Request    StartRequestV3
+ 	// ServerBitrateCapKbps is an administrator-owned, per-attempt ceiling.
+ 	// Unlike a client's bandwidth preference it must fail closed.
+ 	ServerBitrateCapKbps int
+diff --git a/internal/playback/policy_hevc.go b/internal/playback/policy_hevc.go
+index 205ba6c7f84c50fea843a6c40e16bfbee3fc3714..64204ed0247b6e02fedea28235541957d98633d5 100644
+--- a/internal/playback/policy_hevc.go
++++ b/internal/playback/policy_hevc.go
+@@ -1,3 +1,3 @@
+ package playback
+ 
+-const HasHEVCPolicy = false
++const HasHEVCPolicy = true
