@@ -1,0 +1,95 @@
+name: KrickRox PR 2 private AMD64 test image
+on:
+  push:
+    branches: [test/krickrox-pr2-amd64]
+
+permissions: {}
+concurrency:
+  group: krickrox-pr2-private-image
+  cancel-in-progress: false
+
+jobs:
+  test-image:
+    if: github.repository == 'jackster1209/krickrox' && github.ref == 'refs/heads/test/krickrox-pr2-amd64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    permissions:
+      contents: read
+      packages: write
+    env:
+      SOURCE: 65a69fb9a7ff1ed31910d0abc3cca156be47c4f6
+      PATCHED_TREE: eed898e633035eb53e1387f9cdca8f2ca1c89513
+      IMAGE: ghcr.io/jackster1209/krickrox-playback-test-pr2
+      TAG: 65a69fb9a7ff-amd64
+    steps:
+      - name: Prepare pinned full-patch source
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Docker build needs room for Go, frontend, and the runtime layers.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$RUNNER_TEMP"
+          repo="$RUNNER_TEMP/krickrox-wrapper"
+          git init "$repo"
+          git -C "$repo" fetch --no-tags https://github.com/jackster1209/krickrox.git "$SOURCE"
+          git -C "$repo" checkout --detach "$SOURCE"
+          test "$(git -C "$repo" rev-parse HEAD)" = "$SOURCE"
+          "$repo/krickrox/playback" archive --profile full --output "$RUNNER_TEMP/patched"
+          cd "$RUNNER_TEMP/patched"
+          jq -e --arg base "$SOURCE" --arg tree "$PATCHED_TREE" \
+            '.base == $base and .tree == $tree and .profile == "full" and (.patches | map(.name)) == ["010-policy-core.patch","020-hevc-copy.patch","030-bandwidth.patch"]' source.json
+          printf '%s  source.tar\n' "$(jq -r .archive_sha256 source.json)" | sha256sum -c -
+          mkdir context
+          tar -xf source.tar -C context
+          install -d context/test-image-notices
+          install -m 644 source.json context/test-image-notices/source.json
+          install -m 644 context/LICENSE context/test-image-notices/LICENSE
+          install -m 644 context/THIRD_PARTY_NOTICES.md context/test-image-notices/THIRD_PARTY_NOTICES.txt
+          install -m 644 context/TRADEMARK.md context/test-image-notices/TRADEMARK.txt
+          printf '\nFROM runtime AS krickrox_test\nCOPY test-image-notices/ /usr/share/doc/krickrox/\n' >> context/Dockerfile
+      - name: Build AMD64 and check image locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/patched/context"
+          docker buildx build --load --provenance=false --platform linux/amd64 \
+            --build-arg "BUILD_REVISION=$SOURCE" \
+            --build-arg "BUILD_DATE=$(date -u +%FT%TZ)" \
+            --label org.opencontainers.image.title=KrickRox-playback-test \
+            --label org.opencontainers.image.source=https://github.com/jackster1209/krickrox \
+            --label "org.opencontainers.image.revision=$SOURCE" \
+            --label "io.krickrox.patched-tree=$PATCHED_TREE" \
+            -t "$IMAGE:$TAG" "$context"
+          test "$(docker image inspect "$IMAGE:$TAG" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          docker run --rm --network none --entrypoint sh "$IMAGE:$TAG" -ec '
+            test -x /usr/local/bin/silo
+            test -s /usr/share/doc/krickrox/LICENSE
+            test -s /usr/share/doc/krickrox/source.json
+            ! ldd /usr/local/bin/silo | grep -q "not found"
+            ffmpeg -version
+            ffprobe -version
+          '
+      - name: Publish and verify restricted registry access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG="$RUNNER_TEMP/krickrox-ghcr-auth"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
+          package=krickrox-playback-test-pr2
+          endpoint="https://api.github.com/users/jackster1209/packages/container/$package"
+          status="$(curl -sS -o "$RUNNER_TEMP/krickrox-package.json" -w '%{http_code}' "$endpoint")"
+          test "$status" = 404
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+          docker push "$IMAGE:$TAG"
+          ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
+          [[ "$ref" == "$IMAGE"@sha256:* ]]
+          docker buildx imagetools inspect "$ref"
+          empty_config="$(mktemp -d)"
+          if DOCKER_CONFIG="$empty_config" docker manifest inspect "$ref" >/dev/null 2>&1; then
+            echo "::error::Image is readable without registry credentials."
+            exit 1
+          fi
+          printf 'Verified AMD64 test image: `%s`\n\nTag: `%s:%s`\n' "$ref" "$IMAGE" "$TAG" >> "$GITHUB_STEP_SUMMARY"
