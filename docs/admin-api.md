@@ -4377,3 +4377,22 @@ reporting readiness. A failed or canceled build leaves startup incomplete and is
 safe to retry; ordinary request writers remain available on existing API nodes.
 Future partitions inherit the completed parent indexes. Proxy/transcode nodes do
 not run this schema maintenance.
+
+## Administrator playback policy
+
+Acting administrators can read or replace a single scope with GET or PUT
+`/api/v2/admin/playback-policy`. Omit query parameters for global settings.
+Use `user_id` for an account and add `device_id` for a device on it.
+GET returns local, inherited and effective values. PUT the full local object
+with the current revision. A conflict requires a fresh read. Empty modes inherit,
+and zero disables an optional bound. For example, on a new scope the following
+enables advisory measurements and inherits decoder settings.
+
+```json
+{"revision":0,"rule":{"network":"advisory","hevc":"","decoder_kbps":0,"level_kbps":0}}
+```
+
+GET `/api/v2/admin/playback-policy/sessions/{session_id}` returns the latest
+saved decision while the attempt is available. The response advertises
+`hevc_available` and `bandwidth_available` on scope reads. Unsupported
+fields must be empty. See the [playback guide](../krickrox/README.md).

@@ -1,3 +1,4 @@
+import { PlaybackPolicyDecision } from "@/components/admin/PlaybackPolicy";
 import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -1323,6 +1324,7 @@ function StreamDetailsSheet({
               </div>
             </SheetHeader>
             <div className="@container min-h-0 flex-1 overflow-y-auto">
+              <PlaybackPolicyDecision session={shown.session_id} />
               <PlaybackExpandedPanel
                 id={panelId}
                 session={shown}

@@ -4361,6 +4361,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v2/admin/playback-policy": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read playback policy for a global, account or device scope. */
+    get: operations["getAdminPlaybackPolicy"];
+    /** Replace one scope at its current revision. Empty modes inherit. Zero disables the separate device level exception. */
+    put: operations["updateAdminPlaybackPolicy"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v2/admin/playback-policy/sessions/{session_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read the latest pinned playback policy and video recipe decision. Zero measurements indicate absent evidence. */
+    get: operations["getAdminPlaybackDecision"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v2/admin/playback-routing/capabilities": {
     parameters: {
       query?: never;
@@ -26455,6 +26490,21 @@ export interface components {
       total_chunks: number;
       upload_id: string;
     };
+    AdminPolicy: {
+      /** Format: int64 */
+      decoder_kbps: number;
+      decoder_scope: string;
+      /** @enum {string} */
+      hevc: "" | "reported" | "override" | "unlimited";
+      /** Format: int64 */
+      level_kbps: number;
+      /** @enum {string} */
+      network: "" | "automatic" | "advisory" | "disabled";
+      network_scope: string;
+      registered: boolean;
+      /** Format: int64 */
+      revision: number;
+    };
     AdminPolicyActivation: {
       /**
        * @description Opaque identifier
@@ -40746,6 +40796,58 @@ export interface components {
        */
       state: "available" | "disabled" | "not_configured" | "unsupported";
     };
+    PolicyDecision: {
+      adaptation: string;
+      /** Format: int64 */
+      auto_budget_kbps: number;
+      decision: string;
+      decoder_evidence: string;
+      /** Format: int64 */
+      decoder_level: number;
+      delivery: string;
+      /** Format: int64 */
+      effective_decoder_kbps: number;
+      /** Format: int64 */
+      effective_estimate_kbps: number;
+      /** Format: int64 */
+      effective_file: number;
+      /** Format: int64 */
+      effective_level_kbps: number;
+      failure: string;
+      /** Format: int64 */
+      hdr10_kbps: number;
+      /** Format: int64 */
+      learned_kbps: number;
+      learned_until: string;
+      /** Format: int64 */
+      observed_kbps: number;
+      operation: string;
+      policy: components["schemas"]["AdminPolicy"];
+      /** Format: int64 */
+      probe_kbps: number;
+      quality: string;
+      /** Format: int64 */
+      raw_estimate_kbps: number;
+      raw_source: string;
+      /** Format: int64 */
+      reported_decoder_kbps: number;
+      /** Format: int64 */
+      reported_level_kbps: number;
+      /** Format: int64 */
+      requested_file: number;
+      /** Format: int64 */
+      sample_kbps: number;
+      /** Format: int64 */
+      server_cap_kbps: number;
+      source_codec: string;
+      /** Format: int64 */
+      source_kbps: number;
+      /** Format: int64 */
+      source_level: number;
+      video_copied: boolean;
+      /** Format: int64 */
+      viewer_cap_kbps: number;
+    };
     PolicyDefaults: {
       /** @example true */
       audio_transcode_allowed: boolean;
@@ -40800,6 +40902,29 @@ export interface components {
       requests_allowed: boolean;
       /** @example true */
       transcode_allowed: boolean;
+    };
+    PolicyLayer: {
+      /** Format: int64 */
+      revision: number;
+      rule: components["schemas"]["PolicyRule"];
+    };
+    PolicyRule: {
+      /** Format: int64 */
+      decoder_kbps: number;
+      /** @enum {string} */
+      hevc: "" | "reported" | "override" | "unlimited";
+      /** Format: int64 */
+      level_kbps: number;
+      /** @enum {string} */
+      network: "" | "automatic" | "advisory" | "disabled";
+    };
+    PolicyView: {
+      bandwidth_available: boolean;
+      effective: components["schemas"]["AdminPolicy"];
+      hevc_available: boolean;
+      inherited: components["schemas"]["AdminPolicy"];
+      local: components["schemas"]["PolicyLayer"];
+      registered: boolean;
     };
     PollDeviceLoginInputBody: {
       /**
@@ -85619,6 +85744,367 @@ export interface operations {
         headers: {
           /** @description The weak, opaque validator of the representation; send it back in If-None-Match to revalidate. If-Match compares strongly and never matches a weak tag, so only If-Match: * passes. */
           ETag?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getAdminPlaybackPolicy: {
+    parameters: {
+      query?: {
+        /** @description Registered device on the target account. */
+        device_id?: string;
+        /** @description Omit for global defaults. */
+        user_id?: string;
+      };
+      header?: {
+        /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
+        "X-Profile-Id"?: string;
+        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
+        "X-Profile-Token"?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PolicyView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Acceptable */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  updateAdminPlaybackPolicy: {
+    parameters: {
+      query?: {
+        /** @description Registered device on the target account. */
+        device_id?: string;
+        /** @description Omit for global defaults. */
+        user_id?: string;
+      };
+      header?: {
+        /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
+        "X-Profile-Id"?: string;
+        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
+        "X-Profile-Token"?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PolicyLayer"];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PolicyView"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Acceptable */
+      406: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Request Timeout */
+      408: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Request Entity Too Large */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unsupported Media Type */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unprocessable Entity */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Too Many Requests */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+    };
+  };
+  getAdminPlaybackDecision: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
+        "X-Profile-Id"?: string;
+        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
+        "X-Profile-Token"?: string;
+      };
+      path: {
+        session_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PolicyDecision"];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["Problem"];
+        };
+      };
+      /** @description Not Acceptable */
+      406: {
+        headers: {
           [name: string]: unknown;
         };
         content: {

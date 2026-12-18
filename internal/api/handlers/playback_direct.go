@@ -377,6 +377,7 @@ func (h *PlaybackHandler) selectMediaHostV3(r *http.Request, mode mediaAuthModeV
 // proxy gone, the whole request runs again with unkeyed set, which plans once
 // under no key and commits under the operator's own policy.
 type keyRetryV3 struct {
+	policy  *playback.AdminPolicy
 	pinned  bool
 	unkeyed bool
 	// direct is the device's direct state the first run read; the second run
