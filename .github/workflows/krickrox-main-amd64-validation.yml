@@ -1,0 +1,70 @@
+name: KrickRox merged main AMD64 validation (no publication)
+on:
+  push:
+    branches: [test/krickrox-main-amd64-validate]
+
+permissions: {}
+concurrency:
+  group: krickrox-main-amd64-validation
+  cancel-in-progress: false
+
+jobs:
+  test-image:
+    if: github.repository == 'jackster1209/krickrox' && github.ref == 'refs/heads/test/krickrox-main-amd64-validate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    permissions:
+      contents: read
+    env:
+      SOURCE: dbc00c2859d7358066e54ca869cf52622045946f
+      PATCHED_TREE: eed898e633035eb53e1387f9cdca8f2ca1c89513
+      IMAGE: krickrox-validation
+      TAG: dbc00c2859d7-amd64
+    steps:
+      - name: Prepare pinned full-patch source
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The Docker build needs room for Go, frontend, and the runtime layers.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          df -h "$RUNNER_TEMP"
+          repo="$RUNNER_TEMP/krickrox-wrapper"
+          git init "$repo"
+          git -C "$repo" fetch --no-tags https://github.com/jackster1209/krickrox.git "$SOURCE"
+          git -C "$repo" checkout --detach "$SOURCE"
+          test "$(git -C "$repo" rev-parse HEAD)" = "$SOURCE"
+          "$repo/krickrox/playback" archive --profile full --output "$RUNNER_TEMP/patched"
+          cd "$RUNNER_TEMP/patched"
+          jq -e --arg base "$SOURCE" --arg tree "$PATCHED_TREE" \
+            '.base == $base and .tree == $tree and .profile == "full" and (.patches | map(.name)) == ["010-policy-core.patch","020-hevc-copy.patch","030-bandwidth.patch"]' source.json
+          printf '%s  source.tar\n' "$(jq -r .archive_sha256 source.json)" | sha256sum -c -
+          mkdir context
+          tar -xf source.tar -C context
+          install -d context/test-image-notices
+          install -m 644 source.json context/test-image-notices/source.json
+          install -m 644 context/LICENSE context/test-image-notices/LICENSE
+          install -m 644 context/THIRD_PARTY_NOTICES.md context/test-image-notices/THIRD_PARTY_NOTICES.txt
+          install -m 644 context/TRADEMARK.md context/test-image-notices/TRADEMARK.txt
+          printf '\nFROM runtime AS krickrox_test\nCOPY test-image-notices/ /usr/share/doc/krickrox/\n' >> context/Dockerfile
+      - name: Build AMD64 and check image locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          context="$RUNNER_TEMP/patched/context"
+          docker buildx build --load --provenance=false --platform linux/amd64 \
+            --build-arg "BUILD_REVISION=$SOURCE" \
+            --build-arg "BUILD_DATE=$(date -u +%FT%TZ)" \
+            --label org.opencontainers.image.title=KrickRox-playback-test \
+            --label org.opencontainers.image.source=https://github.com/jackster1209/krickrox \
+            --label "org.opencontainers.image.revision=$SOURCE" \
+            --label "io.krickrox.patched-tree=$PATCHED_TREE" \
+            -t "$IMAGE:$TAG" "$context"
+          test "$(docker image inspect "$IMAGE:$TAG" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          docker run --rm --network none --entrypoint sh "$IMAGE:$TAG" -ec '
+            test -x /usr/local/bin/silo
+            test -s /usr/share/doc/krickrox/LICENSE
+            test -s /usr/share/doc/krickrox/source.json
+            ! ldd /usr/local/bin/silo | grep -q "not found"
+            ffmpeg -version
+            ffprobe -version
+          '
