@@ -78,18 +78,33 @@ jobs:
           export DOCKER_CONFIG="$RUNNER_TEMP/krickrox-ghcr-auth"
           mkdir -m 700 "$DOCKER_CONFIG"
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true' EXIT
-          package=krickrox-playback-test-pr2
-          endpoint="https://api.github.com/users/jackster1209/packages/container/$package"
-          status="$(curl -sS -o "$RUNNER_TEMP/krickrox-package.json" -w '%{http_code}' "$endpoint")"
-          test "$status" = 404
+          # New GHCR packages default to private. Refuse to upload to an
+          # anonymously visible package, and recheck after publication.
+          assert_not_public() {
+            local body status token
+            body="$(mktemp)"
+            status="$(curl --retry 3 -sS -o "$body" -w '%{http_code}' --get \
+              --data-urlencode 'service=ghcr.io' \
+              --data-urlencode "scope=repository:${IMAGE#ghcr.io/}:pull" \
+              https://ghcr.io/token)"
+            if [[ "$status" == 200 ]]; then
+              token="$(jq -er '.token // .access_token' "$body")"
+              status="$(curl --retry 3 -sS -o "$body" -w '%{http_code}' \
+                -H "Authorization: Bearer $token" \
+                "https://ghcr.io/v2/${IMAGE#ghcr.io/}/tags/list")"
+            fi
+            rm -f "$body"
+            case "$status" in
+              401|403|404) echo "Anonymous registry access denied (HTTP $status)." ;;
+              *) echo "::error::Registry privacy check did not pass (HTTP $status)."; return 1 ;;
+            esac
+          }
+          assert_not_public
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
-          docker push "$IMAGE:$TAG"
-          ref="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$TAG")"
-          [[ "$ref" == "$IMAGE"@sha256:* ]]
+          docker push "$IMAGE:$TAG" | tee "$RUNNER_TEMP/krickrox-push.txt"
+          digest="$(grep -oE 'digest: sha256:[[:xdigit:]]{64}' "$RUNNER_TEMP/krickrox-push.txt" | tail -1 | cut -d' ' -f2)"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          ref="$IMAGE@$digest"
           docker buildx imagetools inspect "$ref"
-          empty_config="$(mktemp -d)"
-          if DOCKER_CONFIG="$empty_config" docker manifest inspect "$ref" >/dev/null 2>&1; then
-            echo "::error::Image is readable without registry credentials."
-            exit 1
-          fi
+          assert_not_public
           printf 'Verified AMD64 test image: `%s`\n\nTag: `%s:%s`\n' "$ref" "$IMAGE" "$TAG" >> "$GITHUB_STEP_SUMMARY"
