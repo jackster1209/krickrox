@@ -1,0 +1,4220 @@
+From 07fc9fb8130b1f0edca792c52450ec68d56be558 Mon Sep 17 00:00:00 2001
+From: KrickRox maintainers <maintainers@krickrox.invalid>
+Date: Fri, 18 Dec 2026 03:02:03 -0500
+Subject: [PATCH] Store revisioned playback policy and expose acting-admin
+ controls and attempt evidence
+
+---
+ contracts/api/v2/openapi.json                 | 825 ++++++++++++++++++
+ docs/admin-api.md                             |  19 +
+ internal/api/handlers/playback.go             |   3 +-
+ internal/api/handlers/playback_direct.go      |   1 +
+ internal/api/handlers/playback_policy.go      | 118 +++
+ internal/api/handlers/playback_policy_test.go |  89 ++
+ internal/api/handlers/playback_v3.go          |   9 +
+ internal/api/router.go                        |   4 +-
+ internal/apiv2/admin_devices.go               |   1 +
+ internal/apiv2/admin_playback_policy.go       | 104 +++
+ internal/apiv2/admin_playback_policy_test.go  |  64 ++
+ internal/apiv2/schema_ownership_test.go       |   2 +-
+ internal/backup/tables.go                     |   2 +-
+ internal/playback/admin_policy.go             | 153 ++++
+ internal/playback/admin_policy_test.go        |  19 +
+ internal/playback/planstore/policy.go         | 132 +++
+ internal/playback/planstore/policy_test.go    | 120 +++
+ internal/playback/planstore/postgres.go       |  16 +-
+ internal/playback/policy_bandwidth.go         |   3 +
+ internal/playback/policy_hevc.go              |   3 +
+ internal/playback/protocol_store_v3.go        |   1 +
+ internal/settingscontract/strictjson.go       |   4 +
+ krickrox/catalog/catalog.py                   |  25 +
+ krickrox/catalog/en.json                      |  53 ++
+ .../sql/20261214022924_playback_policy.sql    |  17 +
+ scripts/ci/db-contracts.txt                   |   5 +
+ web/src/api/v2/operations.ts                  |   3 +
+ web/src/api/v2/schema.ts                      | 486 +++++++++++
+ .../components/admin/PlaybackPolicy.test.tsx  |  68 ++
+ web/src/components/admin/PlaybackPolicy.tsx   | 360 ++++++++
+ web/src/locales/ar-XB.json                    | 306 +++++++
+ web/src/locales/en-XA.json                    | 306 +++++++
+ web/src/locales/en.json                       | 306 +++++++
+ web/src/locales/keys.ts                       |  53 +-
+ web/src/pages/AdminDevices.tsx                |   2 +
+ web/src/pages/AdminUserDetail.tsx             |   2 +
+ .../pages/admin-insights/LiveActivityTab.tsx  |   2 +
+ .../pages/adminDevices/DeviceDetailPanel.tsx  |   2 +
+ 38 files changed, 3675 insertions(+), 13 deletions(-)
+ create mode 100644 internal/api/handlers/playback_policy.go
+ create mode 100644 internal/api/handlers/playback_policy_test.go
+ create mode 100644 internal/apiv2/admin_playback_policy.go
+ create mode 100644 internal/apiv2/admin_playback_policy_test.go
+ create mode 100644 internal/playback/admin_policy.go
+ create mode 100644 internal/playback/admin_policy_test.go
+ create mode 100644 internal/playback/planstore/policy.go
+ create mode 100644 internal/playback/planstore/policy_test.go
+ create mode 100644 internal/playback/policy_bandwidth.go
+ create mode 100644 internal/playback/policy_hevc.go
+ create mode 100644 krickrox/catalog/catalog.py
+ create mode 100644 krickrox/catalog/en.json
+ create mode 100644 migrations/sql/20261214022924_playback_policy.sql
+ create mode 100644 web/src/components/admin/PlaybackPolicy.test.tsx
+ create mode 100644 web/src/components/admin/PlaybackPolicy.tsx
+
+diff --git a/contracts/api/v2/openapi.json b/contracts/api/v2/openapi.json
+index 7cdd5fdd1dde72bf198289b001cb808339d9d969..3140eabb0f24447bca0f8f14b00e53d283ecd4a0 100644
+--- a/contracts/api/v2/openapi.json
++++ b/contracts/api/v2/openapi.json
+@@ -24541,6 +24541,65 @@
+         ],
+         "type": "object"
+       },
++      "AdminPolicy": {
++        "additionalProperties": false,
++        "properties": {
++          "decoder_kbps": {
++            "format": "int64",
++            "maximum": 1000000,
++            "minimum": 0,
++            "type": "integer"
++          },
++          "decoder_scope": {
++            "type": "string"
++          },
++          "hevc": {
++            "enum": [
++              "",
++              "reported",
++              "override",
++              "unlimited"
++            ],
++            "type": "string"
++          },
++          "level_kbps": {
++            "format": "int64",
++            "maximum": 1000000,
++            "minimum": 0,
++            "type": "integer"
++          },
++          "network": {
++            "enum": [
++              "",
++              "automatic",
++              "advisory",
++              "disabled"
++            ],
++            "type": "string"
++          },
++          "network_scope": {
++            "type": "string"
++          },
++          "registered": {
++            "type": "boolean"
++          },
++          "revision": {
++            "format": "int64",
++            "type": "integer"
++          }
++        },
++        "required": [
++          "revision",
++          "network_scope",
++          "decoder_scope",
++          "registered",
++          "network",
++          "hevc",
++          "decoder_kbps",
++          "level_kbps"
++        ],
++        "type": "object"
++      },
+       "AdminPolicyActivation": {
+         "additionalProperties": false,
+         "properties": {
+@@ -58876,6 +58935,157 @@
+         ],
+         "type": "object"
+       },
++      "PolicyDecision": {
++        "additionalProperties": false,
++        "properties": {
++          "adaptation": {
++            "type": "string"
++          },
++          "auto_budget_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "decision": {
++            "type": "string"
++          },
++          "decoder_evidence": {
++            "type": "string"
++          },
++          "decoder_level": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "delivery": {
++            "type": "string"
++          },
++          "effective_decoder_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "effective_estimate_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "effective_file": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "effective_level_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "failure": {
++            "type": "string"
++          },
++          "hdr10_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "learned_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "learned_until": {
++            "type": "string"
++          },
++          "observed_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "operation": {
++            "type": "string"
++          },
++          "policy": {
++            "$ref": "#/components/schemas/AdminPolicy"
++          },
++          "probe_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "quality": {
++            "type": "string"
++          },
++          "raw_estimate_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "raw_source": {
++            "type": "string"
++          },
++          "reported_decoder_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "reported_level_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "requested_file": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "sample_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "server_cap_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "source_codec": {
++            "type": "string"
++          },
++          "source_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "source_level": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "video_copied": {
++            "type": "boolean"
++          },
++          "viewer_cap_kbps": {
++            "format": "int64",
++            "type": "integer"
++          }
++        },
++        "required": [
++          "policy",
++          "operation",
++          "failure",
++          "raw_estimate_kbps",
++          "raw_source",
++          "observed_kbps",
++          "probe_kbps",
++          "sample_kbps",
++          "learned_kbps",
++          "learned_until",
++          "effective_estimate_kbps",
++          "auto_budget_kbps",
++          "viewer_cap_kbps",
++          "server_cap_kbps",
++          "quality",
++          "requested_file",
++          "effective_file",
++          "source_codec",
++          "source_kbps",
++          "source_level",
++          "reported_decoder_kbps",
++          "effective_decoder_kbps",
++          "decoder_level",
++          "reported_level_kbps",
++          "effective_level_kbps",
++          "decoder_evidence",
++          "hdr10_kbps",
++          "decision",
++          "delivery",
++          "video_copied",
++          "adaptation"
++        ],
++        "type": "object"
++      },
+       "PolicyDefaults": {
+         "additionalProperties": false,
+         "properties": {
+@@ -58997,6 +59207,97 @@
+         ],
+         "type": "object"
+       },
++      "PolicyLayer": {
++        "additionalProperties": false,
++        "properties": {
++          "revision": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "rule": {
++            "$ref": "#/components/schemas/PolicyRule"
++          }
++        },
++        "required": [
++          "revision",
++          "rule"
++        ],
++        "type": "object"
++      },
++      "PolicyRule": {
++        "additionalProperties": false,
++        "properties": {
++          "decoder_kbps": {
++            "format": "int64",
++            "maximum": 1000000,
++            "minimum": 0,
++            "type": "integer"
++          },
++          "hevc": {
++            "enum": [
++              "",
++              "reported",
++              "override",
++              "unlimited"
++            ],
++            "type": "string"
++          },
++          "level_kbps": {
++            "format": "int64",
++            "maximum": 1000000,
++            "minimum": 0,
++            "type": "integer"
++          },
++          "network": {
++            "enum": [
++              "",
++              "automatic",
++              "advisory",
++              "disabled"
++            ],
++            "type": "string"
++          }
++        },
++        "required": [
++          "network",
++          "hevc",
++          "decoder_kbps",
++          "level_kbps"
++        ],
++        "type": "object"
++      },
++      "PolicyView": {
++        "additionalProperties": false,
++        "properties": {
++          "bandwidth_available": {
++            "type": "boolean"
++          },
++          "effective": {
++            "$ref": "#/components/schemas/AdminPolicy"
++          },
++          "hevc_available": {
++            "type": "boolean"
++          },
++          "inherited": {
++            "$ref": "#/components/schemas/AdminPolicy"
++          },
++          "local": {
++            "$ref": "#/components/schemas/PolicyLayer"
++          },
++          "registered": {
++            "type": "boolean"
++          }
++        },
++        "required": [
++          "hevc_available",
++          "bandwidth_available",
++          "local",
++          "inherited",
++          "effective",
++          "registered"
++        ],
++        "type": "object"
++      },
+       "PollDeviceLoginInputBody": {
+         "additionalProperties": false,
+         "properties": {
+@@ -130648,6 +130949,530 @@
+         "x-silo-service-backed": true
+       }
+     },
++    "/api/v2/admin/playback-policy": {
++      "get": {
++        "operationId": "getAdminPlaybackPolicy",
++        "parameters": [
++          {
++            "description": "Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted.",
++            "in": "header",
++            "name": "X-Profile-Id",
++            "schema": {
++              "examples": [
++                "1"
++              ],
++              "type": "string"
++            }
++          },
++          {
++            "description": "Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked",
++            "in": "header",
++            "name": "X-Profile-Token",
++            "schema": {
++              "examples": [
++                "pvt_5f3a9c1e7b2d4e8fa0c6"
++              ],
++              "type": "string"
++            }
++          },
++          {
++            "description": "Omit for global defaults.",
++            "explode": false,
++            "in": "query",
++            "name": "user_id",
++            "schema": {
++              "description": "Omit for global defaults.",
++              "examples": [
++                "1"
++              ],
++              "minLength": 1,
++              "type": "string"
++            }
++          },
++          {
++            "description": "Registered device on the target account.",
++            "explode": false,
++            "in": "query",
++            "name": "device_id",
++            "schema": {
++              "description": "Registered device on the target account.",
++              "maxLength": 128,
++              "type": "string"
++            }
++          }
++        ],
++        "responses": {
++          "200": {
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/PolicyView"
++                }
++              }
++            },
++            "description": "OK"
++          },
++          "400": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Bad Request"
++          },
++          "401": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unauthorized"
++          },
++          "403": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Forbidden"
++          },
++          "404": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Found"
++          },
++          "406": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Acceptable"
++          },
++          "422": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unprocessable Entity"
++          },
++          "429": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Too Many Requests"
++          },
++          "500": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Internal Server Error"
++          },
++          "503": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Service Unavailable"
++          }
++        },
++        "security": [
++          {
++            "bearerAuth": []
++          }
++        ],
++        "summary": "Read playback policy for a global, account or device scope.",
++        "tags": [
++          "admin"
++        ],
++        "x-silo-class": "acting_admin",
++        "x-silo-service-backed": true
++      },
++      "put": {
++        "operationId": "updateAdminPlaybackPolicy",
++        "parameters": [
++          {
++            "description": "Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted.",
++            "in": "header",
++            "name": "X-Profile-Id",
++            "schema": {
++              "examples": [
++                "1"
++              ],
++              "type": "string"
++            }
++          },
++          {
++            "description": "Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked",
++            "in": "header",
++            "name": "X-Profile-Token",
++            "schema": {
++              "examples": [
++                "pvt_5f3a9c1e7b2d4e8fa0c6"
++              ],
++              "type": "string"
++            }
++          },
++          {
++            "description": "Omit for global defaults.",
++            "explode": false,
++            "in": "query",
++            "name": "user_id",
++            "schema": {
++              "description": "Omit for global defaults.",
++              "examples": [
++                "1"
++              ],
++              "minLength": 1,
++              "type": "string"
++            }
++          },
++          {
++            "description": "Registered device on the target account.",
++            "explode": false,
++            "in": "query",
++            "name": "device_id",
++            "schema": {
++              "description": "Registered device on the target account.",
++              "maxLength": 128,
++              "type": "string"
++            }
++          }
++        ],
++        "requestBody": {
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/PolicyLayer"
++              }
++            }
++          },
++          "required": true
++        },
++        "responses": {
++          "200": {
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/PolicyView"
++                }
++              }
++            },
++            "description": "OK"
++          },
++          "400": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Bad Request"
++          },
++          "401": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unauthorized"
++          },
++          "403": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Forbidden"
++          },
++          "404": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Found"
++          },
++          "406": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Acceptable"
++          },
++          "408": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Request Timeout"
++          },
++          "413": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Request Entity Too Large"
++          },
++          "415": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unsupported Media Type"
++          },
++          "422": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unprocessable Entity"
++          },
++          "429": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Too Many Requests"
++          },
++          "500": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Internal Server Error"
++          },
++          "503": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Service Unavailable"
++          }
++        },
++        "security": [
++          {
++            "bearerAuth": []
++          }
++        ],
++        "summary": "Replace one scope at its current revision. Empty modes inherit. Zero disables the separate device level exception.",
++        "tags": [
++          "admin"
++        ],
++        "x-silo-class": "acting_admin",
++        "x-silo-retry-safety": "non_retryable",
++        "x-silo-service-backed": true
++      }
++    },
++    "/api/v2/admin/playback-policy/sessions/{session_id}": {
++      "get": {
++        "operationId": "getAdminPlaybackDecision",
++        "parameters": [
++          {
++            "description": "Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted.",
++            "in": "header",
++            "name": "X-Profile-Id",
++            "schema": {
++              "examples": [
++                "1"
++              ],
++              "type": "string"
++            }
++          },
++          {
++            "description": "Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked",
++            "in": "header",
++            "name": "X-Profile-Token",
++            "schema": {
++              "examples": [
++                "pvt_5f3a9c1e7b2d4e8fa0c6"
++              ],
++              "type": "string"
++            }
++          },
++          {
++            "in": "path",
++            "name": "session_id",
++            "required": true,
++            "schema": {
++              "format": "uuid",
++              "type": "string"
++            }
++          }
++        ],
++        "responses": {
++          "200": {
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/PolicyDecision"
++                }
++              }
++            },
++            "description": "OK"
++          },
++          "400": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Bad Request"
++          },
++          "401": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unauthorized"
++          },
++          "403": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Forbidden"
++          },
++          "404": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Found"
++          },
++          "406": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Acceptable"
++          },
++          "422": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unprocessable Entity"
++          },
++          "429": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Too Many Requests"
++          },
++          "500": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Internal Server Error"
++          },
++          "503": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Service Unavailable"
++          }
++        },
++        "security": [
++          {
++            "bearerAuth": []
++          }
++        ],
++        "summary": "Read the latest pinned playback policy and video recipe decision. Zero measurements indicate absent evidence.",
++        "tags": [
++          "admin"
++        ],
++        "x-silo-class": "acting_admin",
++        "x-silo-service-backed": true
++      }
++    },
+     "/api/v2/admin/playback-routing/capabilities": {
+       "get": {
+         "operationId": "getAdminPlaybackRoutingCapabilities",
+diff --git a/docs/admin-api.md b/docs/admin-api.md
+index b9e41a5da2857d0b2cc945f7fcd0c86c54b45ef7..92ceb783b4d83357da8b09ba5798bd681bb0a283 100644
+--- a/docs/admin-api.md
++++ b/docs/admin-api.md
+@@ -4377,3 +4377,22 @@ reporting readiness. A failed or canceled build leaves startup incomplete and is
+ safe to retry; ordinary request writers remain available on existing API nodes.
+ Future partitions inherit the completed parent indexes. Proxy/transcode nodes do
+ not run this schema maintenance.
++
++## Administrator playback policy
++
++Acting administrators can read or replace a single scope with GET or PUT
++`/api/v2/admin/playback-policy`. Omit query parameters for global settings.
++Use `user_id` for an account and add `device_id` for a device on it.
++GET returns local, inherited and effective values. PUT the full local object
++with the current revision. A conflict requires a fresh read. Empty modes inherit,
++and zero disables an optional bound. For example, on a new scope the following
++enables advisory measurements and inherits decoder settings.
++
++```json
++{"revision":0,"rule":{"network":"advisory","hevc":"","decoder_kbps":0,"level_kbps":0}}
++```
++
++GET `/api/v2/admin/playback-policy/sessions/{session_id}` returns the latest
++saved decision while the attempt is available. The response advertises
++`hevc_available` and `bandwidth_available` on scope reads. Unsupported
++fields must be empty. See the [playback guide](../krickrox/README.md).
+diff --git a/internal/api/handlers/playback.go b/internal/api/handlers/playback.go
+index f08f199aef714b1b1a1670c07ab5cd660df48d72..c33fbe034d7e29de4c08260010ef4ff5c1634988 100644
+--- a/internal/api/handlers/playback.go
++++ b/internal/api/handlers/playback.go
+@@ -192,7 +192,8 @@ type transcodeStartResolver func(
+ 
+ // PlaybackHandler handles playback session HTTP endpoints.
+ type PlaybackHandler struct {
+-	Connections *connectionstore.Store
++	PolicyReader PolicyReader
++	Connections  *connectionstore.Store
+ 	// DirectState answers one device's direct-connection questions. Nil means
+ 	// no direct state: every request plans as a regular one.
+ 	DirectState directconn.DirectState
+diff --git a/internal/api/handlers/playback_direct.go b/internal/api/handlers/playback_direct.go
+index 192e3237a6138c255bde2b6563c3b46b816a55e8..6759452e598174eee83582d0b6030d202515c2e4 100644
+--- a/internal/api/handlers/playback_direct.go
++++ b/internal/api/handlers/playback_direct.go
+@@ -377,6 +377,7 @@ func (h *PlaybackHandler) selectMediaHostV3(r *http.Request, mode mediaAuthModeV
+ // proxy gone, the whole request runs again with unkeyed set, which plans once
+ // under no key and commits under the operator's own policy.
+ type keyRetryV3 struct {
++	policy  *playback.AdminPolicy
+ 	pinned  bool
+ 	unkeyed bool
+ 	// direct is the device's direct state the first run read; the second run
+diff --git a/internal/api/handlers/playback_policy.go b/internal/api/handlers/playback_policy.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..39bdc8f8d5eabf8b401b67c8b644ed4285001b59
+--- /dev/null
++++ b/internal/api/handlers/playback_policy.go
+@@ -0,0 +1,118 @@
++package handlers
++
++import (
++	"context"
++	"net/http"
++	"strings"
++
++	apimw "github.com/Silo-Server/silo-server/internal/api/middleware"
++	"github.com/Silo-Server/silo-server/internal/playback"
++)
++
++// PolicyReader takes the authenticated account, presented device and login
++// session. A missing reader is used by standalone handlers without a DB.
++type PolicyReader interface {
++	PlaybackPolicy(context.Context, int, string, string) (playback.AdminPolicy, error)
++}
++
++func (h *PlaybackHandler) ViewerPlaybackPolicy(ctx context.Context, device string) (playback.AdminPolicy, error) {
++	if h.PolicyReader == nil {
++		return playback.AdminPolicy{}, nil
++	}
++	user := apimw.GetUserID(ctx)
++	p, err := h.PolicyReader.PlaybackPolicy(ctx, user, device, apimw.LoginSessionID(ctx))
++	// Check the account's device registry as well before using a scoped
++	// exception. A forgotten device may still have a live login session.
++	if err != nil || !p.Registered || device == "" || h.StoreProvider == nil ||
++		(p.NetworkScope != "device" && p.DecoderScope != "device" && p.HEVC == "reported" && p.LevelKbps == 0) {
++		return p, err
++	}
++	store, err := h.StoreProvider.ForUser(ctx, user)
++	if err != nil {
++		return playback.AdminPolicy{}, err
++	}
++	entries, err := listRegisteredDevices(ctx, store)
++	if err != nil {
++		return playback.AdminPolicy{}, err
++	}
++	for _, entry := range entries {
++		if entry.DeviceID == device {
++			return p, nil
++		}
++	}
++	return h.PolicyReader.PlaybackPolicy(ctx, user, device, "")
++}
++
++type policyKey struct{}
++
++func policyDecision(ctx context.Context) *playback.PolicyDecision {
++	d, _ := ctx.Value(policyKey{}).(*playback.PolicyDecision)
++	if d == nil {
++		return &playback.PolicyDecision{}
++	}
++	return d
++}
++
++func (h *PlaybackHandler) startPolicy(r *http.Request, req playback.StartRequestV3) (*http.Request, error) {
++	retry := keyRetryFromContext(r.Context())
++	if retry == nil {
++		retry = &keyRetryV3{}
++	}
++	if retry.policy == nil {
++		device, _ := r.Context().Value(playbackConnectionDeviceContextKey{}).(string)
++		ctx := r.Context()
++		var p playback.AdminPolicy
++		var err error
++		if device == "" && h.PolicyReader != nil {
++			// Unlike the capabilities endpoint, a start needs the playback
++			// device identity. Never infer the receiver from a sender's login.
++			p, err = h.PolicyReader.PlaybackPolicy(ctx, apimw.GetUserID(ctx), "", "")
++		} else {
++			p, err = h.ViewerPlaybackPolicy(ctx, device)
++		}
++		if err != nil {
++			return nil, playbackOperationError(http.StatusServiceUnavailable, "internal_error", "Playback policy unavailable")
++		}
++		p = p.Active()
++		retry.policy = &p
++	}
++	d := &playback.PolicyDecision{Policy: *retry.policy, Operation: "start", RawEstimateKbps: intOrZeroHandlerV3(req.BandwidthEstimateKbps), RawSource: req.BandwidthEstimateSource, ObservedKbps: intOrZeroHandlerV3(req.ObservedThroughputKbps)}
++	return r.WithContext(context.WithValue(r.Context(), policyKey{}, d)), nil
++}
++
++func policyRecord(ctx context.Context, rec *playback.AttemptRecordV3) {
++	d := *policyDecision(ctx)
++	req, plan, recipe := rec.NormalizedRequest, rec.CurrentPlan, rec.FrozenRecipe
++	d.ViewerCapKbps, d.ServerCapKbps = intOrZeroHandlerV3(req.BandwidthCapKbps), rec.ServerBitrateCapKbps
++	d.EffectiveEstimateKbps = intOrZeroHandlerV3(req.BandwidthEstimateKbps)
++	if req.QualityPreference == playback.QualityAutoV3 && d.EffectiveEstimateKbps > 0 {
++		d.AutoBudgetKbps = playback.StreamBudgetKbpsV3(d.EffectiveEstimateKbps)
++	}
++	d.Quality = req.QualityPreference
++	d.RequestedFile, d.EffectiveFile = rec.RequestedMediaFileID, rec.EffectiveMediaFileID
++	d.SourceCodec, d.SourceKbps, d.SourceLevel = plan.Source.VideoCodec, plan.Source.BitrateKbps, plan.Source.VideoLevel
++	d.Decision, d.Delivery = plan.DecisionReason, string(plan.Delivery)
++	d.VideoCopied = d.SourceCodec != "" && (recipe.PlayMethod == playback.PlayDirect || playback.ResolvePlannedOutputV3(plan, recipe.PlayMethod, recipe.SourceVideoCodec, recipe.TargetVideoCodec, "").ClearsVideoTarget)
++	d.Adaptation = strings.Join(recipe.AdaptationReasons, ", ")
++	rec.PolicyDecision = d
++}
++
++type policyAdminStore interface {
++	AdminPlaybackPolicy(context.Context, int, string, int, *playback.PolicyLayer) (playback.PolicyView, error)
++}
++
++func (h *PlaybackHandler) AdminPlaybackPolicy(ctx context.Context, user int, device string, actor int, edit *playback.PolicyLayer) (playback.PolicyView, error) {
++	store, ok := h.PolicyReader.(policyAdminStore)
++	if !ok {
++		return playback.PolicyView{}, playbackOperationError(http.StatusServiceUnavailable, "internal_error", "Playback policy unavailable")
++	}
++	return store.AdminPlaybackPolicy(ctx, user, device, actor, edit)
++}
++
++func (h *PlaybackHandler) AdminPlaybackDecision(ctx context.Context, id string) (playback.PolicyDecision, error) {
++	record, err := h.PlanStoreV3.GetAttempt(ctx, id)
++	if err != nil {
++		return playback.PolicyDecision{}, err
++	}
++	return record.PolicyDecision, nil
++}
+diff --git a/internal/api/handlers/playback_policy_test.go b/internal/api/handlers/playback_policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e99d848e57f528791fa55d93ba09420762645a3
+--- /dev/null
++++ b/internal/api/handlers/playback_policy_test.go
+@@ -0,0 +1,89 @@
++package handlers
++
++import (
++	"context"
++	"testing"
++
++	"github.com/google/uuid"
++
++	apimw "github.com/Silo-Server/silo-server/internal/api/middleware"
++	"github.com/Silo-Server/silo-server/internal/auth"
++	"github.com/Silo-Server/silo-server/internal/playback"
++	"github.com/Silo-Server/silo-server/internal/playback/planstore"
++	"github.com/Silo-Server/silo-server/internal/userstore"
++)
++
++type testPolicyReader struct {
++	policy playback.AdminPolicy
++	reads  int
++}
++
++func (p *testPolicyReader) PlaybackPolicy(context.Context, int, string, string) (playback.AdminPolicy, error) {
++	p.reads++
++	return p.policy, nil
++}
++
++type policyDevices struct {
++	userstore.UserStore
++	userstore.DeviceRegistry
++	entries []userstore.DeviceEntry
++}
++
++func (p *policyDevices) ListDevices(context.Context) ([]userstore.DeviceEntry, error) {
++	return p.entries, nil
++}
++
++func TestPlaybackPolicyIdentityDB(t *testing.T) {
++	pool := connectionTestPool(t)
++	ctx := t.Context()
++	users := [2]int{}
++	for i := range users {
++		if err := pool.QueryRow(ctx, "INSERT INTO users(username,role) VALUES($1,'user') RETURNING id", uuid.NewString()).Scan(&users[i]); err != nil {
++			t.Fatal(err)
++		}
++		t.Cleanup(func() { _, _ = pool.Exec(context.WithoutCancel(ctx), "DELETE FROM users WHERE id=$1", users[i]) })
++	}
++	login := uuid.NewString()
++	if _, err := pool.Exec(ctx, "INSERT INTO auth_sessions(id,user_id,device_id,expires_at) VALUES($1,$2,'receiver',now()+interval '1 hour')", login, users[0]); err != nil {
++		t.Fatal(err)
++	}
++	store := planstore.NewPostgres(pool)
++	rule := playback.PolicyLayer{Rule: playback.PolicyRule{Network: "disabled", HEVC: "override", DecoderKbps: 80000}}
++	rule.Rule = rule.Rule.Visible()
++	v, err := store.AdminPlaybackPolicy(ctx, users[0], "receiver", users[0], &rule)
++	if err != nil {
++		t.Fatal(err)
++	}
++	registry := &policyDevices{}
++	h := PlaybackHandler{PolicyReader: store, StoreProvider: testUserStoreProvider{store: registry}}
++	check := func(user int, header string, allow bool) {
++		t.Helper()
++		c := apimw.SetClaims(ctx, &auth.Claims{UserID: user, SessionID: login, TokenType: auth.TokenTypeAccess})
++		p, err := h.ViewerPlaybackPolicy(c, header)
++		if err != nil || (allow && ((playback.HasBandwidthPolicy && p.Network != "disabled") || (playback.HasHEVCPolicy && p.DecoderKbps != 80000))) || (!allow && (p.Network != "automatic" || p.HEVC != "reported")) {
++			t.Fatalf("scope resolved to %+v %v", p, err)
++		}
++	}
++	check(users[0], "receiver", false)
++	registry.entries = []userstore.DeviceEntry{{DeviceID: "receiver"}}
++	check(users[0], "receiver", true)
++	check(users[1], "receiver", false)
++	check(users[0], "another", false)
++	oldLogin := login
++	if _, err = pool.Exec(ctx, "UPDATE auth_sessions SET revoked_at=now() WHERE id=$1", oldLogin); err != nil {
++		t.Fatal(err)
++	}
++	check(users[0], "receiver", false)
++	login = uuid.NewString()
++	if _, err = pool.Exec(ctx, "INSERT INTO auth_sessions(id,user_id,device_id,expires_at) VALUES($1,$2,'receiver',now()+interval '1 hour')", login, users[0]); err != nil {
++		t.Fatal(err)
++	}
++	check(users[0], "receiver", true)
++	registry.entries = nil
++	check(users[0], "receiver", false)
++	if _, err = store.AdminPlaybackPolicy(ctx, users[0], "receiver", users[0], &playback.PolicyLayer{Revision: v.Local.Revision}); err != nil {
++		t.Fatal(err)
++	}
++	registry.entries = []userstore.DeviceEntry{{DeviceID: "receiver"}}
++	check(users[0], "receiver", false)
++}
+diff --git a/internal/api/handlers/playback_v3.go b/internal/api/handlers/playback_v3.go
+index 246b6a25fcb16c4b644cdad3cba4f29c104ac008..25f94159a4427b50f749c7bc1d558e4b6d7fa275 100644
+--- a/internal/api/handlers/playback_v3.go
++++ b/internal/api/handlers/playback_v3.go
+@@ -2445,6 +2445,10 @@ func (h *PlaybackHandler) startPlaybackApplicationV3(r *http.Request, body []byt
+ 	if err != nil {
+ 		return playback.DecisionResponseV3{}, err
+ 	}
++	r, err = h.startPolicy(r, req)
++	if err != nil {
++		return playback.DecisionResponseV3{}, err
++	}
+ 	requestedFile = h.ensurePlaybackProbe(r.Context(), requestedFile)
+ 	timings.mark("file_load_probe")
+ 	// The exact app identity is logged with every decision so a route or
+@@ -2903,6 +2907,7 @@ func (h *PlaybackHandler) startPlannedPlaybackV3(r *http.Request, userID int, pr
+ 	record.LoginSessionID = apimw.LoginSessionID(r.Context())
+ 	record.PartyPreparationRevision = intent.partyRevision
+ 	record.PlanAttribution = playback.StartPlanAttribution(&startEntry)
++	policyRecord(r.Context(), &record)
+ 	if err := h.updateV3SessionState(r.Context(), session, effectiveFile, result, transport, mode); err != nil {
+ 		transport.rollback()
+ 		abort()
+@@ -6452,6 +6457,8 @@ func (h *PlaybackHandler) executeReplanWithRetryV3(r *http.Request, record *play
+ // executeReplanV3 prepares an atomic replacement for a failed playback route.
+ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.AttemptRecordV3, req playback.ReplanRequestV3) (playback.DecisionResponseV3, playback.AttemptRecordV3, *preparedTransportV3, *transportErrorV3) {
+ 	r = r.WithContext(withPlaybackRoutingPolicySnapshotV3(r.Context(), h.playbackRoutingPolicyV3()))
++	d := &playback.PolicyDecision{Policy: record.PolicyDecision.Policy.Active(), Operation: string(req.Operation), Failure: req.Failure.Classification, RawEstimateKbps: intOrZeroHandlerV3(req.BandwidthEstimateKbps), RawSource: req.BandwidthEstimateSource, ObservedKbps: intOrZeroHandlerV3(req.ObservedThroughputKbps)}
++	r = r.WithContext(context.WithValue(r.Context(), policyKey{}, d))
+ 	r = r.WithContext(withServerBitrateCapV3(r.Context(), record.ServerBitrateCapKbps))
+ 	r = r.WithContext(withCueIndexReadsV3(r.Context()))
+ 	audioDegraded := false
+@@ -7117,6 +7124,7 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 		updated.DesiredTracks = desired
+ 	}
+ 	updated.EffectiveMediaFileID = effectiveFile.ID
++	policyRecord(r.Context(), &updated)
+ 	updated.ExpiresAt = time.Now().Add(playback.MaxTokenTTL)
+ 	if transportReused {
+ 		if expiresAt, parseErr := time.Parse(time.RFC3339, result.Plan.ExpiresAt); parseErr == nil {
+@@ -8636,6 +8644,7 @@ func (h *PlaybackHandler) persistTerminalStartDecisionV3(ctx context.Context, us
+ 		RequestDigest:        requestDigests.current,
+ 		ExpiresAt:            time.Now().Add(playback.MaxTokenTTL),
+ 	}
++	policyRecord(ctx, &record)
+ 	if err := h.PlanStoreV3.SaveAttempt(ctx, record); err == nil {
+ 		// Only the request whose own save stored the refusal records it; a
+ 		// replay below, or a lost race, belongs to the first request.
+diff --git a/internal/api/router.go b/internal/api/router.go
+index 2fa8f5278ea577d87e67b2035610426910215cbf..f81d1f9c3d7f36d4a9ead5bc14cf2050c5f6a705 100644
+--- a/internal/api/router.go
++++ b/internal/api/router.go
+@@ -1627,7 +1627,9 @@ func newChiRouter(deps Dependencies) chi.Router {
+ 			playbackHandler.DirectState = deps.DirectState
+ 		}
+ 		if deps.DB != nil {
+-			playbackHandler.UseSharedPlanStore(planstore.NewPostgres(deps.DB))
++			plans := planstore.NewPostgres(deps.DB)
++			playbackHandler.UseSharedPlanStore(plans)
++			playbackHandler.PolicyReader = plans
+ 			playbackHandler.Connections = &connectionstore.Store{Pool: deps.DB}
+ 			playbackHandler.SourceBitrates = &catalog.SourceBitrates{Pool: deps.DB}
+ 			// The v2 playback contract binds every mutation to this server's
+diff --git a/internal/apiv2/admin_devices.go b/internal/apiv2/admin_devices.go
+index 005071ff10cabbacd1b7c2f089a352f815b374a8..41d5c249853d52ffba2af6ed8bced834956f2484 100644
+--- a/internal/apiv2/admin_devices.go
++++ b/internal/apiv2/admin_devices.go
+@@ -117,6 +117,7 @@ func compareDevicePosition(a, b adminDevicePosition) int {
+ }
+ func registerAdminDevices(reg *Registry) {
+ 	registerAdminConnectionReset(reg)
++	registerAdminPlaybackPolicy(reg)
+ 	cursors := NewCursors(reg.deps.CursorSecret)
+ 	op := func(path, id string) Operation {
+ 		return Operation{Operation: humaOp("GET", Prefix+"/admin/devices"+path, id, "admin", "Read device registration and settings metadata across account stores."), Class: ClassActingAdmin, ServiceBacked: true}
+diff --git a/internal/apiv2/admin_playback_policy.go b/internal/apiv2/admin_playback_policy.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca3113198a38896ee805714a3bdddd9f440fa4ef
+--- /dev/null
++++ b/internal/apiv2/admin_playback_policy.go
+@@ -0,0 +1,104 @@
++package apiv2
++
++import (
++	"context"
++	"errors"
++	"net/http"
++
++	"github.com/Silo-Server/silo-server/internal/playback"
++	"github.com/Silo-Server/silo-server/internal/settingscontract"
++)
++
++type adminPlaybackPolicyService interface {
++	AdminPlaybackPolicy(context.Context, int, string, int, *playback.PolicyLayer) (playback.PolicyView, error)
++	AdminPlaybackDecision(context.Context, string) (playback.PolicyDecision, error)
++}
++
++type PlaybackPolicyTarget struct {
++	UserID ID     `query:"user_id" doc:"Omit for global defaults."`
++	Device string `query:"device_id" maxLength:"128" doc:"Registered device on the target account."`
++}
++type PlaybackPolicyWrite struct {
++	PlaybackPolicyTarget
++	RawBody []byte
++	Body    playback.PolicyLayer
++}
++type PlaybackPolicyOutput struct{ Body playback.PolicyView }
++type PlaybackDecisionTarget struct {
++	Session string `path:"session_id" format:"uuid"`
++}
++type PlaybackPolicyDecisionOutput struct{ Body playback.PolicyDecision }
++
++func registerAdminPlaybackPolicy(reg *Registry) {
++	op := func(method, path, id, summary string) Operation {
++		return Operation{Operation: humaOp(method, Prefix+"/admin/playback-policy"+path, id, "admin", summary), Class: ClassActingAdmin, ServiceBacked: true}
++	}
++	Register(reg, op(http.MethodGet, "", "getAdminPlaybackPolicy", "Read playback policy for a global, account or device scope."), func(ctx context.Context, in *PlaybackPolicyTarget) (*PlaybackPolicyOutput, error) {
++		return reg.playbackPolicy(ctx, *in, nil)
++	})
++	put := op(http.MethodPut, "", "updateAdminPlaybackPolicy", "Replace one scope at its current revision. Empty modes inherit. Zero disables the separate device level exception.")
++	put.RetrySafety = RetrySafetyNonRetryable
++	Register(reg, put, func(ctx context.Context, in *PlaybackPolicyWrite) (*PlaybackPolicyOutput, error) {
++		if err := settingscontract.RejectDuplicateKeys(in.RawBody); err != nil {
++			return nil, validationProblem("body", "invalid", "Use unique playback policy fields.")
++		}
++		return reg.playbackPolicy(ctx, in.PlaybackPolicyTarget, &in.Body)
++	})
++	Register(reg, op(http.MethodGet, "/sessions/{session_id}", "getAdminPlaybackDecision", "Read the latest pinned playback policy and video recipe decision. Zero measurements indicate absent evidence."), func(ctx context.Context, in *PlaybackDecisionTarget) (*PlaybackPolicyDecisionOutput, error) {
++		svc, ok := reg.deps.Playback.(adminPlaybackPolicyService)
++		if !ok {
++			return nil, unavailable("playback policy")
++		}
++		d, err := svc.AdminPlaybackDecision(ctx, in.Session)
++		if errors.Is(err, playback.ErrSessionNotFound) {
++			return nil, NewProblem(TypeNotFound, "Playback decision not found.")
++		}
++		if err != nil {
++			return nil, serviceProblem(err)
++		}
++		return &PlaybackPolicyDecisionOutput{Body: d}, nil
++	})
++}
++
++func (reg *Registry) playbackPolicy(ctx context.Context, in PlaybackPolicyTarget, edit *playback.PolicyLayer) (*PlaybackPolicyOutput, error) {
++	svc, ok := reg.deps.Playback.(adminPlaybackPolicyService)
++	if !ok {
++		return nil, unavailable("playback policy")
++	}
++	if edit != nil && (edit.Rule.Visible() != edit.Rule || (!playback.HasHEVCPolicy && !playback.HasBandwidthPolicy)) {
++		return nil, validationProblem("body.rule", "invalid", "Playback module unavailable.")
++	}
++	user := 0
++	if in.UserID != "" {
++		target, p := reg.adminTargetAccount(ctx, in.UserID, edit != nil)
++		if p != nil {
++			return nil, p
++		}
++		user = target.User.ID
++	} else if in.Device != "" {
++		return nil, validationProblem("query.user_id", "invalid", "A device requires an account.")
++	}
++	if in.Device != "" && edit != nil && edit.Rule != (playback.PolicyRule{}) {
++		if reg.deps.AdminDevices == nil {
++			return nil, unavailable("administrator devices")
++		}
++		view, err := reg.deps.AdminDevices.ReadAdminDevice(ctx, string(in.UserID), in.Device)
++		if err != nil {
++			return nil, serviceProblem(err)
++		}
++		if view == nil || view.UserID != user || view.DeviceID != in.Device {
++			return nil, NewProblem(TypeNotFound, "Device not registered.")
++		}
++	}
++	view, err := svc.AdminPlaybackPolicy(ctx, user, in.Device, claimsFrom(ctx).UserID, edit)
++	if errors.Is(err, playback.ErrPolicyConflict) {
++		return nil, NewProblem(TypeConflict, "Playback policy changed. Reload before editing.")
++	}
++	if errors.Is(err, playback.ErrPolicyInvalid) {
++		return nil, validationProblem("body.rule", "invalid", "Check the policy mode, registered device and bitrate bounds.")
++	}
++	if err != nil {
++		return nil, serviceProblem(err)
++	}
++	return &PlaybackPolicyOutput{Body: view}, nil
++}
+diff --git a/internal/apiv2/admin_playback_policy_test.go b/internal/apiv2/admin_playback_policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca15803768e3d92bdfaf4cbdcde717e3f0611354
+--- /dev/null
++++ b/internal/apiv2/admin_playback_policy_test.go
+@@ -0,0 +1,64 @@
++package apiv2
++
++import (
++	"context"
++	"net/http"
++	"strings"
++	"testing"
++
++	"github.com/Silo-Server/silo-server/internal/playback"
++)
++
++type policyFixture struct {
++	fakePlaybackService
++	layer playback.PolicyLayer
++}
++
++func (f *policyFixture) AdminPlaybackPolicy(_ context.Context, user int, device string, actor int, edit *playback.PolicyLayer) (playback.PolicyView, error) {
++	if edit != nil {
++		if !edit.Rule.Valid(device != "") {
++			return playback.PolicyView{}, playback.ErrPolicyInvalid
++		}
++		if edit.Revision != f.layer.Revision {
++			return playback.PolicyView{}, playback.ErrPolicyConflict
++		}
++		f.layer = *edit
++		f.layer.Revision++
++	}
++	return playback.ResolvePolicy([3]playback.PolicyLayer{f.layer}, 0, false)
++}
++func (f *policyFixture) AdminPlaybackDecision(context.Context, string) (playback.PolicyDecision, error) {
++	return playback.PolicyDecision{Policy: playback.AdminPolicy{PolicyRule: f.layer.Rule}, VideoCopied: true}, nil
++}
++func TestAdminPlaybackPolicy(t *testing.T) {
++	deps, _, _, _ := adminHouseholdDeps()
++	svc := &policyFixture{}
++	deps.Playback = svc
++	h := NewHandler(deps)
++	path := Prefix + "/admin/playback-policy"
++	body := `{"revision":0,"rule":{"network":"advisory","hevc":"","decoder_kbps":0,"level_kbps":0}}`
++	requireProblem(t, do(t, h, http.MethodPut, path, body, bearer(memberToken)), TypePermissionDenied)
++	requireProblem(t, do(t, h, http.MethodGet, path+"/sessions/"+playbackTestInstallation, "", bearer(memberToken)), TypePermissionDenied)
++	if svc.layer.Revision != 0 {
++		t.Fatal("unauthorized write")
++	}
++	for _, bad := range []string{strings.Replace(body, `"network"`, `"network":"automatic","network"`, 1), strings.Replace(body, "0,", "1.2,", 1), strings.Replace(body, "advisory", "force", 1), strings.Replace(body, `"level_kbps":0`, `"level_kbps":100`, 1)} {
++		if res := do(t, h, http.MethodPut, path, bad, bearer(adminToken)); res.Code != 422 && res.Code != 400 {
++			t.Fatalf("bad rule %d %s", res.Code, res.Body.String())
++		}
++	}
++	if !playback.HasBandwidthPolicy {
++		res := do(t, h, http.MethodPut, path, body, bearer(adminToken))
++		if res.Code != 422 && res.Code != 400 {
++			t.Fatalf("unsupported edit: %d", res.Code)
++		}
++		return
++	}
++	if res := do(t, h, http.MethodPut, path, body, bearer(adminToken)); res.Code != 200 {
++		t.Fatalf("save %d %s", res.Code, res.Body.String())
++	}
++	requireProblem(t, do(t, h, http.MethodPut, path, body, bearer(adminToken)), TypeConflict)
++	if res := do(t, h, http.MethodGet, path, "", bearer(adminToken)); res.Code != 200 || !strings.Contains(res.Body.String(), `"network":"advisory"`) {
++		t.Fatalf("read %d %s", res.Code, res.Body.String())
++	}
++}
+diff --git a/internal/apiv2/schema_ownership_test.go b/internal/apiv2/schema_ownership_test.go
+index 8893d32042d37cb760139491932d23ff289e0cf2..911e68306488fd479807294f5b8d9f7bf128a780 100644
+--- a/internal/apiv2/schema_ownership_test.go
++++ b/internal/apiv2/schema_ownership_test.go
+@@ -23,7 +23,7 @@ var approvedDomainSchemaTypes = map[string]string{
+ 	"github.com/Silo-Server/silo-server/internal/models":                "AudioTrack VideoTrack",
+ 	"github.com/Silo-Server/silo-server/internal/nodesource":            "PathMapping",
+ 	"github.com/Silo-Server/silo-server/internal/onboarding":            "Flow SettingOption SettingSpec Step StepLink",
+-	"github.com/Silo-Server/silo-server/internal/playback":              "AppliedQuirkV3 AudioClaimsV3 AudioPassthroughEntryV3 AudioPassthroughV3 AvailableQualityV3 ClientCapabilities ClientCodecCapabilitiesV3 ClientPlaybackContextV3 DegradationWarningV3 DeliveryCapabilityV3 DeliverySubtitleCapabilitiesV3 DetectedBackend DeviceContextV3 DolbyVisionProfileCapabilityV3 EffectiveRecipeV3 EmbeddedSubtitleV3 FailureV3 HDRCapabilitiesV3 HLSSubtitleRenditionV3 NativeEmbeddedSubtitleCapabilityV3 OutputContextV3 OutputDisplayV3 RenderDeviceInfo SelectedTracksV3 StreamV3 SubtitleArtifactV3 SubtitleClaimsV3 SubtitleDecisionV3 SubtitleInventoryHLSRenditionV3 SubtitleInventoryItemV3 TerminalV3 TimelineV3 TrackIdentityV3 TransformationV3 ValidationClaimsV3 VideoClaimsV3 VideoDecodeCapabilityV3",
++	"github.com/Silo-Server/silo-server/internal/playback":              "AdminPolicy PolicyRule PolicyLayer PolicyView PolicyDecision AppliedQuirkV3 AudioClaimsV3 AudioPassthroughEntryV3 AudioPassthroughV3 AvailableQualityV3 ClientCapabilities ClientCodecCapabilitiesV3 ClientPlaybackContextV3 DegradationWarningV3 DeliveryCapabilityV3 DeliverySubtitleCapabilitiesV3 DetectedBackend DeviceContextV3 DolbyVisionProfileCapabilityV3 EffectiveRecipeV3 EmbeddedSubtitleV3 FailureV3 HDRCapabilitiesV3 HLSSubtitleRenditionV3 NativeEmbeddedSubtitleCapabilityV3 OutputContextV3 OutputDisplayV3 RenderDeviceInfo SelectedTracksV3 StreamV3 SubtitleArtifactV3 SubtitleClaimsV3 SubtitleDecisionV3 SubtitleInventoryHLSRenditionV3 SubtitleInventoryItemV3 TerminalV3 TimelineV3 TrackIdentityV3 TransformationV3 ValidationClaimsV3 VideoClaimsV3 VideoDecodeCapabilityV3",
+ 	"github.com/Silo-Server/silo-server/internal/policy":                "CompileIssue",
+ 	"github.com/Silo-Server/silo-server/internal/profileavatar":         "AvatarCatalog AvatarCategory AvatarPreset",
+ 	"github.com/Silo-Server/silo-server/internal/requests":              "FeatureStatus RouterOption",
+diff --git a/internal/backup/tables.go b/internal/backup/tables.go
+index 6c38413f347648f96e84226981332e01ad729d90..5137c8500a82189499acebced008cee47b1c3204 100644
+--- a/internal/backup/tables.go
++++ b/internal/backup/tables.go
+@@ -54,7 +54,7 @@ const tableIntroFingerprints = "media_intro_fingerprints"
+ // restoredDataTables are the server's data: the library, catalog,
+ // metadata, accounts and profiles with their data, and configuration.
+ var restoredDataTables = strings.Fields(`
+-	abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
++	playback_policy_revisions abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
+ 	audiobook_chapter_overrides audiobook_series autoscan_settings autoscan_sources client_diagnostic_reports dashboard_metric_daily
+ 	dashboard_node_egress_daily download_artifacts
+ 	download_subscriptions downloaded_subtitles downloads ebook_reader_annotations ebook_reader_config
+diff --git a/internal/playback/admin_policy.go b/internal/playback/admin_policy.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6eb2009bb1f841f264418bd3eb78fe80386c55a0
+--- /dev/null
++++ b/internal/playback/admin_policy.go
+@@ -0,0 +1,153 @@
++package playback
++
++import "errors"
++
++var (
++	ErrPolicyConflict = errors.New("playback policy revision changed")
++	ErrPolicyInvalid  = errors.New("invalid playback policy or scope")
++)
++
++// Empty fields inherit. Each bitrate and its mode form a single value.
++type PolicyRule struct {
++	Network     string `json:"network" enum:",automatic,advisory,disabled"`
++	HEVC        string `json:"hevc" enum:",reported,override,unlimited"`
++	DecoderKbps int    `json:"decoder_kbps" minimum:"0" maximum:"1000000"`
++	LevelKbps   int    `json:"level_kbps" minimum:"0" maximum:"1000000"`
++}
++
++func (r PolicyRule) Valid(device bool) bool {
++	valid := func(k int) bool { return k >= 100 && k <= 1000000 }
++	switch r.Network {
++	case "", "automatic", "advisory", "disabled":
++	default:
++		return false
++	}
++	if r.LevelKbps != 0 && (!device || !valid(r.LevelKbps)) {
++		return false
++	}
++	switch r.HEVC {
++	case "", "reported", "unlimited":
++		return r.DecoderKbps == 0
++	case "override":
++		return valid(r.DecoderKbps)
++	}
++	return false
++}
++
++type PolicyLayer struct {
++	Revision int64      `json:"revision"`
++	Rule     PolicyRule `json:"rule"`
++}
++
++type PolicyView struct {
++	HEVCAvailable      bool        `json:"hevc_available"`
++	BandwidthAvailable bool        `json:"bandwidth_available"`
++	Local              PolicyLayer `json:"local"`
++	Inherited          AdminPolicy `json:"inherited"`
++	Effective          AdminPolicy `json:"effective"`
++	Registered         bool        `json:"registered"`
++}
++
++// AdminPolicy is resolved on the server and never part of a native request.
++// Value fields make attempt copies independent, including in the memory store.
++type AdminPolicy struct {
++	PolicyRule
++	Revision     int64  `json:"revision"`
++	NetworkScope string `json:"network_scope"`
++	DecoderScope string `json:"decoder_scope"`
++	Registered   bool   `json:"registered"`
++}
++
++func (p AdminPolicy) IgnoresEstimates() bool {
++	return HasBandwidthPolicy && (p.Network == "advisory" || p.Network == "disabled")
++}
++
++func ResolvePolicy(layers [3]PolicyLayer, depth int, registered bool) (PolicyView, error) {
++	p := AdminPolicy{PolicyRule: PolicyRule{Network: "automatic", HEVC: "reported"}, NetworkScope: "upstream", DecoderScope: "upstream", Registered: registered}
++	var v PolicyView
++	for i, scope := range []string{"global", "account", "device"} {
++		if i > depth {
++			break
++		}
++		layer := layers[i]
++		rule := layer.Rule
++		if !rule.Valid(i == 2) {
++			return PolicyView{}, ErrPolicyInvalid
++		}
++		layer.Rule = rule.Visible()
++		rule = layer.Rule
++		v = PolicyView{HEVCAvailable: HasHEVCPolicy, BandwidthAvailable: HasBandwidthPolicy, Local: layer, Inherited: p, Registered: registered}
++		p.Revision = max(p.Revision, layer.Revision)
++		if rule.Network != "" {
++			p.Network, p.NetworkScope = rule.Network, scope
++		}
++		if rule.HEVC != "" {
++			p.HEVC, p.DecoderKbps, p.DecoderScope = rule.HEVC, rule.DecoderKbps, scope
++		}
++		if i == 2 {
++			p.LevelKbps = rule.LevelKbps
++		}
++	}
++	v.Effective = p
++	return v, nil
++}
++
++// PolicyDecision contains only bounded planning facts for acting administrators.
++// Numeric measurement fields use zero for absent or unknown evidence.
++type PolicyDecision struct {
++	Policy                AdminPolicy `json:"policy"`
++	Operation             string      `json:"operation"`
++	Failure               string      `json:"failure"`
++	RawEstimateKbps       int         `json:"raw_estimate_kbps"`
++	RawSource             string      `json:"raw_source"`
++	ObservedKbps          int         `json:"observed_kbps"`
++	ProbeKbps             int         `json:"probe_kbps"`
++	SampleKbps            int         `json:"sample_kbps"`
++	LearnedKbps           int         `json:"learned_kbps"`
++	LearnedUntil          string      `json:"learned_until"`
++	EffectiveEstimateKbps int         `json:"effective_estimate_kbps"`
++	AutoBudgetKbps        int         `json:"auto_budget_kbps"`
++	ViewerCapKbps         int         `json:"viewer_cap_kbps"`
++	ServerCapKbps         int         `json:"server_cap_kbps"`
++	Quality               string      `json:"quality"`
++	RequestedFile         int         `json:"requested_file"`
++	EffectiveFile         int         `json:"effective_file"`
++	SourceCodec           string      `json:"source_codec"`
++	SourceKbps            int         `json:"source_kbps"`
++	SourceLevel           int         `json:"source_level"`
++	ReportedDecoderKbps   int         `json:"reported_decoder_kbps"`
++	EffectiveDecoderKbps  int         `json:"effective_decoder_kbps"`
++	DecoderLevel          int         `json:"decoder_level"`
++	ReportedLevelKbps     int         `json:"reported_level_kbps"`
++	EffectiveLevelKbps    int         `json:"effective_level_kbps"`
++	DecoderEvidence       string      `json:"decoder_evidence"`
++	HDR10Kbps             int         `json:"hdr10_kbps"`
++	Decision              string      `json:"decision"`
++	Delivery              string      `json:"delivery"`
++	VideoCopied           bool        `json:"video_copied"`
++	Adaptation            string      `json:"adaptation"`
++}
++
++// Visible filters authored fields. A missing module must never turn an
++// inherited value into an explicit override.
++func (r PolicyRule) Visible() PolicyRule {
++	if !HasBandwidthPolicy {
++		r.Network = ""
++	}
++	if !HasHEVCPolicy {
++		r.HEVC, r.DecoderKbps, r.LevelKbps = "", 0, 0
++	}
++	return r
++}
++
++// Active also applies to snapshots saved before a module was retired.
++// The original decision remains available for historical inspection.
++func (p AdminPolicy) Active() AdminPolicy {
++	if !HasBandwidthPolicy && p.Network != "" {
++		p.Network, p.NetworkScope = "automatic", "upstream"
++	}
++	if !HasHEVCPolicy && (p.HEVC != "" || p.LevelKbps != 0) {
++		p.HEVC, p.DecoderScope, p.DecoderKbps, p.LevelKbps = "reported", "upstream", 0, 0
++	}
++	return p
++}
+diff --git a/internal/playback/admin_policy_test.go b/internal/playback/admin_policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..2fe0d986a6f7381ab0a15a80a5424c228fcd354e
+--- /dev/null
++++ b/internal/playback/admin_policy_test.go
+@@ -0,0 +1,19 @@
++package playback
++
++import "testing"
++
++func TestPolicyInheritance(t *testing.T) {
++	layers := [3]PolicyLayer{{1, PolicyRule{Network: "disabled", HEVC: "override", DecoderKbps: 120000}}, {2, PolicyRule{HEVC: "reported"}}, {3, PolicyRule{Network: "automatic", LevelKbps: 80000}}}
++	v, err := ResolvePolicy(layers, 2, true)
++	if err != nil || v.Effective.IgnoresEstimates() || v.Effective.DecoderKbps != 0 || v.Effective.HEVC != "reported" || (HasBandwidthPolicy && (v.Effective.NetworkScope != "device" || v.Inherited.Network != "disabled")) || (HasHEVCPolicy && v.Effective.LevelKbps != 80000) || v.Local.Rule != layers[2].Rule.Visible() {
++		t.Fatalf("%+v %v", v, err)
++	}
++	for _, bad := range []PolicyRule{{Network: "off"}, {HEVC: "unlimited", DecoderKbps: 500}, {HEVC: "override"}, {HEVC: "override", DecoderKbps: -1}, {HEVC: "override", DecoderKbps: 1000001}, {LevelKbps: 99}} {
++		if bad.Valid(true) {
++			t.Fatalf("invalid %+v", bad)
++		}
++	}
++	if layers[2].Rule.Valid(false) {
++		t.Fatal("level override allowed outside device")
++	}
++}
+diff --git a/internal/playback/planstore/policy.go b/internal/playback/planstore/policy.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..44718ad50b8a08563230e55d8580e14549d98b76
+--- /dev/null
++++ b/internal/playback/planstore/policy.go
+@@ -0,0 +1,132 @@
++package planstore
++
++import (
++	"context"
++
++	"github.com/jackc/pgx/v5"
++
++	"github.com/Silo-Server/silo-server/internal/playback"
++)
++
++type policyQuery interface {
++	Query(context.Context, string, ...any) (pgx.Rows, error)
++}
++
++// Resolve all three scopes under one statement snapshot. The device comes
++// from the authenticated login, never from the playback header alone.
++// Administrators may inspect and clear stale entries after device sign-out.
++func readPolicy(ctx context.Context, db policyQuery, user int, device, session string, admin bool) (playback.PolicyView, error) {
++	rows, err := db.Query(ctx, `
++ WITH target AS (
++ SELECT COALESCE((SELECT device_id FROM auth_sessions
++    WHERE user_id=$1 AND device_id<>'' AND revoked_at IS NULL AND expires_at>now()
++    AND (absolute_expires_at IS NULL OR absolute_expires_at>now())
++    AND CASE WHEN $4 THEN device_id=$2 ELSE id=$3 AND ($2='' OR device_id=$2) END
++    LIMIT 1),'') AS registered
++ WHERE $1=0 OR EXISTS (SELECT 1 FROM users WHERE id=$1)
++ ), scopes AS (
++ SELECT i, registered, CASE WHEN i>0 THEN $1::integer END AS account,
++ CASE WHEN i=2 THEN CASE WHEN $4 THEN $2 ELSE registered END ELSE '' END AS device
++ FROM target CROSS JOIN generate_series(0,2) i
++ )
++ SELECT i, registered<>'', COALESCE(p.revision,0), COALESCE(p.rule,'{}'::jsonb)
++ FROM scopes s LEFT JOIN LATERAL (
++ SELECT revision,rule FROM playback_policy_revisions
++ WHERE account_id IS NOT DISTINCT FROM s.account AND device_id=s.device
++ ORDER BY revision DESC LIMIT 1) p ON true`, user, device, session, admin)
++	if err != nil {
++		return playback.PolicyView{}, err
++	}
++	defer rows.Close()
++	var layers [3]playback.PolicyLayer
++	var registered, found bool
++	for rows.Next() {
++		var i int
++		var layer playback.PolicyLayer
++		if err := rows.Scan(&i, &registered, &layer.Revision, &layer.Rule); err != nil {
++			return playback.PolicyView{}, err
++		}
++		layers[i] = layer
++		found = true
++	}
++	if err := rows.Err(); err != nil {
++		return playback.PolicyView{}, err
++	}
++	if !found {
++		return playback.PolicyView{}, playback.ErrPolicyInvalid
++	}
++	depth := 0
++	if user > 0 {
++		depth = 1
++	}
++	if registered || admin && device != "" {
++		depth = 2
++	}
++	return playback.ResolvePolicy(layers, depth, registered)
++}
++
++func (s *Postgres) PlaybackPolicy(ctx context.Context, user int, device, session string) (playback.AdminPolicy, error) {
++	view, err := readPolicy(ctx, s.db, user, device, session, false)
++	p := view.Effective
++	if !p.Registered {
++		p.HEVC, p.DecoderKbps, p.LevelKbps, p.DecoderScope = "reported", 0, 0, "unregistered"
++	}
++	return p, err
++}
++
++func (s *Postgres) AdminPlaybackPolicy(ctx context.Context, user int, device string, actor int, edit *playback.PolicyLayer) (playback.PolicyView, error) {
++	if user < 0 || user == 0 && device != "" || len(device) > 128 || actor <= 0 {
++		return playback.PolicyView{}, playback.ErrPolicyInvalid
++	}
++	if edit == nil {
++		return readPolicy(ctx, s.db, user, device, "", true)
++	}
++	if edit.Rule.Visible() != edit.Rule || !edit.Rule.Valid(device != "") {
++		return playback.PolicyView{}, playback.ErrPolicyInvalid
++	}
++	tx, err := s.db.Begin(ctx)
++	if err != nil {
++		return playback.PolicyView{}, err
++	}
++	defer func() { _ = tx.Rollback(ctx) }()
++	// Serialize infrequent admin edits, including concurrent first writes.
++	// Ordinary playback SELECTs do not conflict with this lock.
++	if _, err = tx.Exec(ctx, "LOCK TABLE playback_policy_revisions IN SHARE ROW EXCLUSIVE MODE"); err != nil {
++		return playback.PolicyView{}, err
++	}
++	v, err := readPolicy(ctx, tx, user, device, "", true)
++	if err != nil {
++		return playback.PolicyView{}, err
++	}
++	if v.Local.Revision != edit.Revision {
++		return playback.PolicyView{}, playback.ErrPolicyConflict
++	}
++	if device != "" && !v.Registered && (edit.Rule != (playback.PolicyRule{})) {
++		return playback.PolicyView{}, playback.ErrPolicyInvalid
++	}
++	// Preserve dormant fields, even when the administrator resets the
++	// visible fields. The table lock and revision check protect this merge.
++	rule := edit.Rule
++	if !playback.HasHEVCPolicy || !playback.HasBandwidthPolicy {
++		var previous playback.PolicyRule
++		if v.Local.Revision != 0 {
++			if err := tx.QueryRow(ctx, "SELECT rule FROM playback_policy_revisions WHERE revision=$1", v.Local.Revision).Scan(&previous); err != nil {
++				return playback.PolicyView{}, err
++			}
++		}
++		if !playback.HasBandwidthPolicy {
++			rule.Network = previous.Network
++		}
++		if !playback.HasHEVCPolicy {
++			rule.HEVC, rule.DecoderKbps, rule.LevelKbps = previous.HEVC, previous.DecoderKbps, previous.LevelKbps
++		}
++	}
++	if _, err = tx.Exec(ctx, `INSERT INTO playback_policy_revisions(account_id,device_id,rule,actor_id) VALUES(NULLIF($1::integer,0),$2,$3,$4)`, user, device, rule, actor); err != nil {
++		return playback.PolicyView{}, err
++	}
++	v, err = readPolicy(ctx, tx, user, device, "", true)
++	if err != nil {
++		return playback.PolicyView{}, err
++	}
++	return v, tx.Commit(ctx)
++}
+diff --git a/internal/playback/planstore/policy_test.go b/internal/playback/planstore/policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..256176ddbb6d2e0435d698abd702e59ab48d6083
+--- /dev/null
++++ b/internal/playback/planstore/policy_test.go
+@@ -0,0 +1,120 @@
++package planstore
++
++import (
++	"errors"
++	"testing"
++	"time"
++
++	"github.com/google/uuid"
++
++	"github.com/Silo-Server/silo-server/internal/playback"
++)
++
++func TestPlaybackPolicyDB(t *testing.T) {
++	pool, user, file := seedAttemptFile(t)
++	ctx := t.Context()
++	store := NewPostgres(pool)
++	login := uuid.NewString()
++	if _, err := pool.Exec(ctx, `INSERT INTO auth_sessions(id,user_id,device_id,expires_at) VALUES($1,$2,'tv',now()+interval '1 day')`, login, user); err != nil {
++		t.Fatal(err)
++	}
++	edit := playback.PolicyLayer{Rule: playback.PolicyRule{Network: "advisory", HEVC: "override", DecoderKbps: 80000}}
++	if edit.Rule != edit.Rule.Visible() {
++		if _, err := store.AdminPlaybackPolicy(ctx, user, "", user, &edit); !errors.Is(err, playback.ErrPolicyInvalid) {
++			t.Fatalf("unsupported edit: %v", err)
++		}
++	}
++	edit.Rule = edit.Rule.Visible()
++	if _, err := store.AdminPlaybackPolicy(ctx, user, "", user, &edit); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := store.AdminPlaybackPolicy(ctx, user, "", user, &edit); !errors.Is(err, playback.ErrPolicyConflict) {
++		t.Fatalf("stale edit: %v", err)
++	}
++	edit.Rule = playback.PolicyRule{Network: "disabled", LevelKbps: 90000}.Visible()
++	view, err := store.AdminPlaybackPolicy(ctx, user, "tv", user, &edit)
++	if err != nil || (playback.HasBandwidthPolicy && view.Inherited.Network != "advisory") || (playback.HasHEVCPolicy && view.Effective.DecoderKbps != 80000) {
++		t.Fatalf("inherited %+v: %v", view, err)
++	}
++	if edit.Rule != (playback.PolicyRule{}) {
++		if _, err := store.AdminPlaybackPolicy(ctx, user, "unknown", user, &edit); !errors.Is(err, playback.ErrPolicyInvalid) {
++			t.Fatalf("unknown device %v", err)
++		}
++	}
++	for _, pair := range [][2]string{{"tv", uuid.NewString()}, {"forged", login}} {
++		p, err := store.PlaybackPolicy(ctx, user, pair[0], pair[1])
++		if err != nil || (playback.HasBandwidthPolicy && p.Network != "advisory") || p.HEVC != "reported" || p.Registered || p.LevelKbps != 0 {
++			t.Fatalf("spoof %+v %v", p, err)
++		}
++	}
++	p, err := store.PlaybackPolicy(ctx, user, "tv", login)
++	if err != nil || p != view.Effective {
++		t.Fatalf("policy %+v: %v", p, err)
++	}
++	id := uuid.NewString()
++	rec := playback.AttemptRecordV3{PlaybackAttemptID: uuid.NewString(), SessionID: id, UserID: user, ProfileID: "profile-1", RequestedMediaFileID: file, EffectiveMediaFileID: file, CurrentPlanID: "first", RequestDigest: "digest", ExpiresAt: time.Now().Add(time.Hour), PolicyDecision: playback.PolicyDecision{Policy: p}}
++	if err := store.SaveAttempt(ctx, rec); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := store.AdminPlaybackPolicy(ctx, user, "tv", user, &playback.PolicyLayer{Revision: view.Local.Revision}); err != nil {
++		t.Fatal(err)
++	}
++	store = NewPostgres(pool)
++	got, err := store.GetAttempt(ctx, id)
++	if err != nil || got.PolicyDecision.Policy != p {
++		t.Fatalf("snapshot %v %v", got, err)
++	}
++	lease, err := store.BeginReplan(ctx, id, "change", "one", "", time.Now().Add(time.Minute))
++	if err != nil {
++		t.Fatal(err)
++	}
++	got.CurrentReplanRequestID = "change"
++	got.PolicyDecision.RawEstimateKbps = 100
++	if err := store.CompleteReplan(ctx, id, "change", lease.LeaseToken, "", []byte("{}"), *got); err != nil {
++		t.Fatal(err)
++	}
++	reread, err := NewPostgres(pool).GetAttempt(ctx, id)
++	if err != nil || reread.PolicyDecision != got.PolicyDecision {
++		t.Fatalf("replan %+v %v", reread, err)
++	}
++	if _, err = pool.Exec(ctx, `UPDATE playback_v3_attempts SET policy_decision='{}' WHERE session_id=$1`, id); err != nil {
++		t.Fatal(err)
++	}
++	old, err := store.GetAttempt(ctx, id)
++	if err != nil || old.PolicyDecision.Policy.IgnoresEstimates() || old.PolicyDecision.Policy.Registered {
++		t.Fatalf("old attempt %+v %v", old, err)
++	}
++}
++
++func TestPlaybackPolicyDormantFieldsDB(t *testing.T) {
++	pool, user, _ := seedAttemptFile(t)
++	ctx := t.Context()
++	store := NewPostgres(pool)
++	prior := playback.PolicyRule{Network: "disabled", HEVC: "override", DecoderKbps: 80000}
++	if _, err := pool.Exec(ctx, `INSERT INTO playback_policy_revisions(account_id,actor_id,rule) VALUES ($1,$1,$2)`, user, prior); err != nil {
++		t.Fatal(err)
++	}
++	view, err := store.AdminPlaybackPolicy(ctx, user, "", user, nil)
++	if err != nil || view.Local.Rule != prior.Visible() || view.Effective.IgnoresEstimates() != playback.HasBandwidthPolicy || (view.Effective.DecoderKbps > 0) != playback.HasHEVCPolicy {
++		t.Fatalf("active modules: %+v %v", view, err)
++	}
++	reset, err := store.AdminPlaybackPolicy(ctx, user, "", user, &playback.PolicyLayer{Revision: view.Local.Revision})
++	if err != nil {
++		t.Fatal(err)
++	}
++	var got playback.PolicyRule
++	if err := pool.QueryRow(ctx, "SELECT rule FROM playback_policy_revisions WHERE revision=$1", reset.Local.Revision).Scan(&got); err != nil {
++		t.Fatal(err)
++	}
++	want := prior
++	if playback.HasBandwidthPolicy {
++		want.Network = ""
++	}
++	if playback.HasHEVCPolicy {
++		want.HEVC = ""
++		want.DecoderKbps = 0
++	}
++	if got != want {
++		t.Fatalf("reset lost dormant values, got %+v want %+v", got, want)
++	}
++}
+diff --git a/internal/playback/planstore/postgres.go b/internal/playback/planstore/postgres.go
+index 3b6dfa39f5c767f0f859426a14c532b0b2adc839..4d71cc2c50c49380b87ba3a484ddcf02d2292f7d 100644
+--- a/internal/playback/planstore/postgres.go
++++ b/internal/playback/planstore/postgres.go
+@@ -102,8 +102,8 @@ func (s *Postgres) SaveAttempt(ctx context.Context, record playback.AttemptRecor
+ 			requested_media_file_id, effective_media_file_id,
+ 			current_plan_id, current_replan_request_id, current_plan, frozen_recipe,
+ 			normalized_request, start_response, request_digest, expires_at, server_bitrate_cap_kbps,
+-			desired_tracks, login_session_id, plan_attribution, party_preparation_revision
+-		) VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19::bigint, 0))
++			desired_tracks, login_session_id, plan_attribution, party_preparation_revision, policy_decision
++		) VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19::bigint, 0), $20)
+ 		ON CONFLICT DO NOTHING`
+ 	// Fast path: brand-new attempt/session UUIDs have no conflict, so a single
+ 	// autocommit INSERT avoids three extra BEGIN/DELETE/COMMIT round trips.
+@@ -112,7 +112,7 @@ func (s *Postgres) SaveAttempt(ctx context.Context, record playback.AttemptRecor
+ 		record.RequestedMediaFileID, record.EffectiveMediaFileID,
+ 		record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON,
+ 		requestJSON, responseJSON, record.RequestDigest, record.ExpiresAt, record.ServerBitrateCapKbps,
+-		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision)
++		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision, record.PolicyDecision)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -150,7 +150,7 @@ func (s *Postgres) SaveAttempt(ctx context.Context, record playback.AttemptRecor
+ 		record.RequestedMediaFileID, record.EffectiveMediaFileID,
+ 		record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON,
+ 		requestJSON, responseJSON, record.RequestDigest, record.ExpiresAt, record.ServerBitrateCapKbps,
+-		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision)
++		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision, record.PolicyDecision)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -286,7 +286,7 @@ func (s *Postgres) getAttempt(ctx context.Context, predicate string, value any)
+ 		       current_plan_id, current_replan_request_id, current_plan, frozen_recipe,
+ 		       normalized_request, start_response, request_digest, expires_at, server_bitrate_cap_kbps,
+ 		       last_sequence, last_sample, stopped_at, COALESCE(stop_receipt->>'stop_id', ''), updated_at,
+-		       desired_tracks, created_at, login_session_id, plan_attribution, COALESCE(party_preparation_revision, 0)
++		       desired_tracks, created_at, login_session_id, plan_attribution, COALESCE(party_preparation_revision, 0),policy_decision
+ 		FROM playback_v3_attempts
+ 		WHERE `+predicate+` AND expires_at > NOW()`, value).Scan(
+ 		&record.PlaybackAttemptID, &record.SessionID, &record.UserID, &record.ProfileID,
+@@ -294,7 +294,7 @@ func (s *Postgres) getAttempt(ctx context.Context, predicate string, value any)
+ 		&record.CurrentPlanID, &record.CurrentReplanRequestID, &planJSON, &recipeJSON,
+ 		&requestJSON, &responseJSON, &record.RequestDigest, &record.ExpiresAt, &record.ServerBitrateCapKbps,
+ 		&record.LastSequence, &sampleJSON, &record.StoppedAt, &record.StopID, &record.LastSampleAt,
+-		&desiredJSON, &record.CreatedAt, &record.LoginSessionID, &attributionJSON, &record.PartyPreparationRevision,
++		&desiredJSON, &record.CreatedAt, &record.LoginSessionID, &attributionJSON, &record.PartyPreparationRevision, &record.PolicyDecision,
+ 	)
+ 	if errors.Is(err, pgx.ErrNoRows) {
+ 		return nil, playback.ErrSessionNotFound
+@@ -467,9 +467,9 @@ func (s *Postgres) CompleteReplan(ctx context.Context, sessionID, requestID, lea
+ 			effective_media_file_id = $2, current_plan_id = $3,
+ 			current_replan_request_id = $4, current_plan = $5, frozen_recipe = $6,
+ 			normalized_request = $7, start_response = $8, expires_at = $9, desired_tracks = $11,
+-			plan_attribution = $12, updated_at = NOW()
++			plan_attribution = $12, policy_decision = $13, updated_at = NOW()
+ 		WHERE session_id = $1::uuid AND current_replan_request_id = $10 AND stopped_at IS NULL`,
+-		sessionID, record.EffectiveMediaFileID, record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON, requestJSON, startResponseJSON, record.ExpiresAt, baseReplanRequestID, desiredJSON, attributionJSON)
++		sessionID, record.EffectiveMediaFileID, record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON, requestJSON, startResponseJSON, record.ExpiresAt, baseReplanRequestID, desiredJSON, attributionJSON, record.PolicyDecision)
+ 	if err != nil {
+ 		return err
+ 	}
+diff --git a/internal/playback/policy_bandwidth.go b/internal/playback/policy_bandwidth.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e279e904ccf4279cd6c4e9eeb4a176f6066d1ff
+--- /dev/null
++++ b/internal/playback/policy_bandwidth.go
+@@ -0,0 +1,3 @@
++package playback
++
++const HasBandwidthPolicy = false
+diff --git a/internal/playback/policy_hevc.go b/internal/playback/policy_hevc.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..205ba6c7f84c50fea843a6c40e16bfbee3fc3714
+--- /dev/null
++++ b/internal/playback/policy_hevc.go
+@@ -0,0 +1,3 @@
++package playback
++
++const HasHEVCPolicy = false
+diff --git a/internal/playback/protocol_store_v3.go b/internal/playback/protocol_store_v3.go
+index 6086b7db578a73bc8154d7d508a7778b1d540fc8..cafd414c54dda020d79fb2ccbfcbbbe0b0c380e1 100644
+--- a/internal/playback/protocol_store_v3.go
++++ b/internal/playback/protocol_store_v3.go
+@@ -130,6 +130,7 @@ type ProgressStoreV3 interface {
+ }
+ 
+ type AttemptRecordV3 struct {
++	PolicyDecision PolicyDecision
+ 	// PartyPreparationRevision is nonzero only for a Watch Party selection
+ 	// that is still waiting for its first advancing frame.
+ 	PartyPreparationRevision int64
+diff --git a/internal/settingscontract/strictjson.go b/internal/settingscontract/strictjson.go
+index 889f8c2b41ccfb569659a9849b0f9f3dbc3c6921..90849c0ee42d765b03fddb59958001f5a475cbd3 100644
+--- a/internal/settingscontract/strictjson.go
++++ b/internal/settingscontract/strictjson.go
+@@ -36,6 +36,10 @@ const maxJSONDepth = 64
+ 
+ var errJSONTooDeep = fmt.Errorf("JSON nests deeper than %d levels", maxJSONDepth)
+ 
++// RejectDuplicateKeys checks for ambiguous keys before decoding structured
++// settings in the admin API. The caller still validates syntax and schema.
++func RejectDuplicateKeys(raw []byte) error { return rejectDuplicateKeys(raw) }
++
+ // rejectDuplicateKeys reports an error if any object in the document repeats a
+ // property name.
+ //
+diff --git a/krickrox/catalog/catalog.py b/krickrox/catalog/catalog.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..38438be063f4a60cc40b04ee714cc6f39c8fd7fb
+--- /dev/null
++++ b/krickrox/catalog/catalog.py
+@@ -0,0 +1,25 @@
++"""Add fork strings to a clean checkout of the pinned translation catalog."""
++import json
++import sys
++from pathlib import Path
++
++def unique(pairs):
++    result = dict(pairs)
++    if len(result) != len(pairs):
++        raise ValueError("Duplicate catalog keys")
++    return result
++
++
++target = Path(sys.argv[1]) / "catalog/en.arb"
++catalog = json.loads(target.read_text(), object_pairs_hook=unique)
++labels = json.loads(Path(__file__).with_name("en.json").read_text(), object_pairs_hook=unique)
++for name, text in labels.items():
++    key = "web.admin.playbackPolicy." + name
++    if key in catalog or "@" + key in catalog:
++        raise SystemExit(f"Check existing key {key} before merging")
++    catalog[key] = text
++    catalog["@" + key] = {
++        "description": "Web administrator playback policy controls and session diagnostics. " + text,
++        "x-platforms": ["web"],
++    }
++target.write_text(json.dumps(catalog, ensure_ascii=False, indent=2))
+diff --git a/krickrox/catalog/en.json b/krickrox/catalog/en.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..107d4bbb5c5c0a5fec81725540ccb2032581feaa
+--- /dev/null
++++ b/krickrox/catalog/en.json
+@@ -0,0 +1,53 @@
++{
++"unavailable": "No playback options are installed.",
++"title": "Playback policy",
++"global": "All accounts",
++"account": "Account",
++"device": "Device",
++"upstream": "Server default",
++"network": "Automatic bandwidth estimates",
++"hevc": "HEVC decoder bitrate for original video",
++"level": "Allow higher HEVC level tags up to a custom bitrate",
++"decoderRate": "Decoder limit (kbps)",
++"levelRate": "Higher-level limit (kbps)",
++"warning": "Changes apply on the next playback attempt. Ignoring estimates can cause buffering. Higher decoder limits can cause playback failures. Test on one signed-in device first.",
++"scopeHint": "Viewer choices and access limits still apply. Decoder changes require a registered login. 1 Mbps equals 1,000 kbps.",
++"automatic": "Automatic",
++"advisory": "Advisory (keep learning)",
++"disabled": "Disabled (stop learning)",
++"reported": "Reported",
++"override": "Custom",
++"unlimited": "No explicit limit",
++"inherit": "Inherit",
++"inherited": "Inherited",
++"effective": "Effective",
++"save": "Save policy",
++"reset": "Reset to inherited values",
++"error": "Unable to save. Check the values and device login, then reload to check for changes.",
++"load": "Policy unavailable",
++"reload": "Reload",
++"saved": "Saved for the next playback attempt",
++"range": "Enter a whole number from 100 to 1,000,000 kbps.",
++"registration": "Sign in again on this device before adding an override. You can still clear the stored rule.",
++"revision": "Revision",
++"raw": "Client estimate / observed throughput",
++"stored": "Probe / playback sample",
++"learned": "Learned limit / expiry",
++"budget": "Effective estimate / automatic budget",
++"caps": "Viewer / server caps",
++"quality": "Viewer quality",
++"files": "Requested / selected file",
++"source": "Video codec / kbps / level",
++"decoder": "Reported / effective HEVC limit",
++"levelBounds": "Decoder level / reported / effective limit",
++"hdr": "HDR10 output limit",
++"route": "Delivery / reason",
++"copy": "Original video copied",
++"encode": "Video encoded",
++"adaptation": "Adaptation reasons",
++"operation": "Operation / failure",
++"ignored": "Automatic estimates ignored for planning",
++"unknown": "A dash indicates missing evidence or no bound. Rates are in kbps.",
++"unregistered": "Unregistered",
++"evidence": "Decoder evidence"
++}
+diff --git a/migrations/sql/20261214022924_playback_policy.sql b/migrations/sql/20261214022924_playback_policy.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..319ca11f8dd548b4f2452c7b4a60b33bab77846f
+--- /dev/null
++++ b/migrations/sql/20261214022924_playback_policy.sql
+@@ -0,0 +1,17 @@
++-- +goose Up
++-- Append-only revisions are also the audit trail. NULL denotes global scope.
++CREATE TABLE playback_policy_revisions (
++    revision bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
++    account_id integer REFERENCES users(id) ON DELETE CASCADE,
++    device_id text NOT NULL DEFAULT '',
++    rule jsonb NOT NULL,
++    actor_id integer NOT NULL,
++    changed_at timestamptz NOT NULL DEFAULT now(),
++    CHECK (device_id = '' OR account_id IS NOT NULL)
++);
++CREATE INDEX playback_policy_scope ON playback_policy_revisions(account_id, device_id, revision DESC);
++ALTER TABLE playback_v3_attempts ADD COLUMN policy_decision jsonb NOT NULL DEFAULT '{}';
++
++-- +goose Down
++ALTER TABLE playback_v3_attempts DROP COLUMN policy_decision;
++DROP TABLE playback_policy_revisions;
+diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
+index bb72a9ae6670475841601c86498bfe158d0c0cdc..d194dedfc7c15a5bd5404e07e4768e3751d6fed5 100644
+--- a/scripts/ci/db-contracts.txt
++++ b/scripts/ci/db-contracts.txt
+@@ -2543,3 +2543,8 @@
+ ./internal/userstore/pgstore TestPartyHistoryAndProfileRemovalDB
+ ./internal/watchtogether TestPartyHistoryRemovalOrdersPendingCheckpointPG
+ ./internal/watchtogether TestPendingSQLiteRemovalCannotResurfacePG
++
++# Administrator playback policy
++./internal/playback/planstore TestPlaybackPolicyDB
++./internal/api/handlers TestPlaybackPolicyIdentityDB
++./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
+diff --git a/web/src/api/v2/operations.ts b/web/src/api/v2/operations.ts
+index f98ff8b4282c729e227728cf0def85cff8d2090d..ecae05b4be0f975d2469e70398475d5f5f8ce02e 100644
+--- a/web/src/api/v2/operations.ts
++++ b/web/src/api/v2/operations.ts
+@@ -279,6 +279,8 @@ export const v2Operations = {
+   "GET /api/v2/admin/playback-history": "listAdminPlaybackHistory",
+   "GET /api/v2/admin/playback-history/capabilities": "getAdminPlaybackHistoryCapabilities",
+   "GET /api/v2/admin/playback-history/{session_id}": "getAdminPlaybackHistoryEntry",
++  "GET /api/v2/admin/playback-policy": "getAdminPlaybackPolicy",
++  "GET /api/v2/admin/playback-policy/sessions/{session_id}": "getAdminPlaybackDecision",
+   "GET /api/v2/admin/playback-routing/capabilities": "getAdminPlaybackRoutingCapabilities",
+   "GET /api/v2/admin/plugins/capabilities": "getAdminPluginCapabilities",
+   "GET /api/v2/admin/plugins/catalog": "listAdminPluginCatalog",
+@@ -1138,6 +1140,7 @@ export const v2Operations = {
+   "PUT /api/v2/admin/markers/providers/{provider}": "updateAdminMarkerProvider",
+   "PUT /api/v2/admin/nodes/{id}": "updateAdminNode",
+   "PUT /api/v2/admin/notifications/server-channels/{id}": "updateAdminNotificationServerChannel",
++  "PUT /api/v2/admin/playback-policy": "updateAdminPlaybackPolicy",
+   "PUT /api/v2/admin/plugins/catalog-settings": "updateAdminPluginCatalogSettings",
+   "PUT /api/v2/admin/plugins/installations/{id}": "updateAdminPluginInstallation",
+   "PUT /api/v2/admin/plugins/installations/{id}/auth-binding": "updateAdminPluginAuthBinding",
+diff --git a/web/src/api/v2/schema.ts b/web/src/api/v2/schema.ts
+index 07382a8fc064f70c60d8c435c1edcbf78d57aec0..23d608be0a10696f4e768b9553cf5f05cf438253 100644
+--- a/web/src/api/v2/schema.ts
++++ b/web/src/api/v2/schema.ts
+@@ -4361,6 +4361,41 @@ export interface paths {
+     patch?: never;
+     trace?: never;
+   };
++  "/api/v2/admin/playback-policy": {
++    parameters: {
++      query?: never;
++      header?: never;
++      path?: never;
++      cookie?: never;
++    };
++    /** Read playback policy for a global, account or device scope. */
++    get: operations["getAdminPlaybackPolicy"];
++    /** Replace one scope at its current revision. Empty modes inherit. Zero disables the separate device level exception. */
++    put: operations["updateAdminPlaybackPolicy"];
++    post?: never;
++    delete?: never;
++    options?: never;
++    head?: never;
++    patch?: never;
++    trace?: never;
++  };
++  "/api/v2/admin/playback-policy/sessions/{session_id}": {
++    parameters: {
++      query?: never;
++      header?: never;
++      path?: never;
++      cookie?: never;
++    };
++    /** Read the latest pinned playback policy and video recipe decision. Zero measurements indicate absent evidence. */
++    get: operations["getAdminPlaybackDecision"];
++    put?: never;
++    post?: never;
++    delete?: never;
++    options?: never;
++    head?: never;
++    patch?: never;
++    trace?: never;
++  };
+   "/api/v2/admin/playback-routing/capabilities": {
+     parameters: {
+       query?: never;
+@@ -26455,6 +26490,21 @@ export interface components {
+       total_chunks: number;
+       upload_id: string;
+     };
++    AdminPolicy: {
++      /** Format: int64 */
++      decoder_kbps: number;
++      decoder_scope: string;
++      /** @enum {string} */
++      hevc: "" | "reported" | "override" | "unlimited";
++      /** Format: int64 */
++      level_kbps: number;
++      /** @enum {string} */
++      network: "" | "automatic" | "advisory" | "disabled";
++      network_scope: string;
++      registered: boolean;
++      /** Format: int64 */
++      revision: number;
++    };
+     AdminPolicyActivation: {
+       /**
+        * @description Opaque identifier
+@@ -40746,6 +40796,58 @@ export interface components {
+        */
+       state: "available" | "disabled" | "not_configured" | "unsupported";
+     };
++    PolicyDecision: {
++      adaptation: string;
++      /** Format: int64 */
++      auto_budget_kbps: number;
++      decision: string;
++      decoder_evidence: string;
++      /** Format: int64 */
++      decoder_level: number;
++      delivery: string;
++      /** Format: int64 */
++      effective_decoder_kbps: number;
++      /** Format: int64 */
++      effective_estimate_kbps: number;
++      /** Format: int64 */
++      effective_file: number;
++      /** Format: int64 */
++      effective_level_kbps: number;
++      failure: string;
++      /** Format: int64 */
++      hdr10_kbps: number;
++      /** Format: int64 */
++      learned_kbps: number;
++      learned_until: string;
++      /** Format: int64 */
++      observed_kbps: number;
++      operation: string;
++      policy: components["schemas"]["AdminPolicy"];
++      /** Format: int64 */
++      probe_kbps: number;
++      quality: string;
++      /** Format: int64 */
++      raw_estimate_kbps: number;
++      raw_source: string;
++      /** Format: int64 */
++      reported_decoder_kbps: number;
++      /** Format: int64 */
++      reported_level_kbps: number;
++      /** Format: int64 */
++      requested_file: number;
++      /** Format: int64 */
++      sample_kbps: number;
++      /** Format: int64 */
++      server_cap_kbps: number;
++      source_codec: string;
++      /** Format: int64 */
++      source_kbps: number;
++      /** Format: int64 */
++      source_level: number;
++      video_copied: boolean;
++      /** Format: int64 */
++      viewer_cap_kbps: number;
++    };
+     PolicyDefaults: {
+       /** @example true */
+       audio_transcode_allowed: boolean;
+@@ -40801,6 +40903,29 @@ export interface components {
+       /** @example true */
+       transcode_allowed: boolean;
+     };
++    PolicyLayer: {
++      /** Format: int64 */
++      revision: number;
++      rule: components["schemas"]["PolicyRule"];
++    };
++    PolicyRule: {
++      /** Format: int64 */
++      decoder_kbps: number;
++      /** @enum {string} */
++      hevc: "" | "reported" | "override" | "unlimited";
++      /** Format: int64 */
++      level_kbps: number;
++      /** @enum {string} */
++      network: "" | "automatic" | "advisory" | "disabled";
++    };
++    PolicyView: {
++      bandwidth_available: boolean;
++      effective: components["schemas"]["AdminPolicy"];
++      hevc_available: boolean;
++      inherited: components["schemas"]["AdminPolicy"];
++      local: components["schemas"]["PolicyLayer"];
++      registered: boolean;
++    };
+     PollDeviceLoginInputBody: {
+       /**
+        * @description For a request started with binding: the secret, as base64url without padding, whose SHA-256 is the binding. Required on every poll of a bound request; ignored otherwise
+@@ -85663,6 +85788,367 @@ export interface operations {
+       };
+     };
+   };
++  getAdminPlaybackPolicy: {
++    parameters: {
++      query?: {
++        /** @description Registered device on the target account. */
++        device_id?: string;
++        /** @description Omit for global defaults. */
++        user_id?: string;
++      };
++      header?: {
++        /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
++        "X-Profile-Id"?: string;
++        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
++        "X-Profile-Token"?: string;
++      };
++      path?: never;
++      cookie?: never;
++    };
++    requestBody?: never;
++    responses: {
++      /** @description OK */
++      200: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/json": components["schemas"]["PolicyView"];
++        };
++      };
++      /** @description Bad Request */
++      400: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unauthorized */
++      401: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Forbidden */
++      403: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Found */
++      404: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Acceptable */
++      406: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unprocessable Entity */
++      422: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Too Many Requests */
++      429: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Internal Server Error */
++      500: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Service Unavailable */
++      503: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++    };
++  };
++  updateAdminPlaybackPolicy: {
++    parameters: {
++      query?: {
++        /** @description Registered device on the target account. */
++        device_id?: string;
++        /** @description Omit for global defaults. */
++        user_id?: string;
++      };
++      header?: {
++        /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
++        "X-Profile-Id"?: string;
++        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
++        "X-Profile-Token"?: string;
++      };
++      path?: never;
++      cookie?: never;
++    };
++    requestBody: {
++      content: {
++        "application/json": components["schemas"]["PolicyLayer"];
++      };
++    };
++    responses: {
++      /** @description OK */
++      200: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/json": components["schemas"]["PolicyView"];
++        };
++      };
++      /** @description Bad Request */
++      400: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unauthorized */
++      401: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Forbidden */
++      403: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Found */
++      404: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Acceptable */
++      406: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Request Timeout */
++      408: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Request Entity Too Large */
++      413: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unsupported Media Type */
++      415: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unprocessable Entity */
++      422: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Too Many Requests */
++      429: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Internal Server Error */
++      500: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Service Unavailable */
++      503: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++    };
++  };
++  getAdminPlaybackDecision: {
++    parameters: {
++      query?: never;
++      header?: {
++        /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
++        "X-Profile-Id"?: string;
++        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
++        "X-Profile-Token"?: string;
++      };
++      path: {
++        session_id: string;
++      };
++      cookie?: never;
++    };
++    requestBody?: never;
++    responses: {
++      /** @description OK */
++      200: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/json": components["schemas"]["PolicyDecision"];
++        };
++      };
++      /** @description Bad Request */
++      400: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unauthorized */
++      401: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Forbidden */
++      403: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Found */
++      404: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Acceptable */
++      406: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unprocessable Entity */
++      422: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Too Many Requests */
++      429: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Internal Server Error */
++      500: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Service Unavailable */
++      503: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++    };
++  };
+   getAdminPlaybackRoutingCapabilities: {
+     parameters: {
+       query?: never;
+diff --git a/web/src/components/admin/PlaybackPolicy.test.tsx b/web/src/components/admin/PlaybackPolicy.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..98c8ce783ab20d0ac9494951e856eed5f9101a77
+--- /dev/null
++++ b/web/src/components/admin/PlaybackPolicy.test.tsx
+@@ -0,0 +1,68 @@
++import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
++import { render, screen, waitFor } from "@testing-library/react";
++import userEvent from "@testing-library/user-event";
++import { expect, it, vi } from "vitest";
++import { PlaybackPolicy } from "./PlaybackPolicy";
++
++const api = vi.hoisted(() => vi.fn());
++vi.mock("@/api/client", () => ({
++  captureProfileRequestContext: () => ({ profileId: "test" }),
++  isCapturedProfileAuthorityActive: () => true,
++}));
++vi.mock("@/api/v2/request", () => ({ v2: api }));
++
++it("saves a complete revision on the selected device and resets all local fields", async () => {
++  const user = userEvent.setup();
++  const rule = { network: "", hevc: "", decoder_kbps: 0, level_kbps: 0 };
++  const effective = {
++    ...rule,
++    network: "advisory",
++    network_scope: "global",
++    hevc: "reported",
++    decoder_scope: "upstream",
++  };
++  let view = {
++    hevc_available: true,
++    bandwidth_available: false,
++    registered: true,
++    effective,
++    inherited: effective,
++    local: { revision: 2, rule },
++  };
++  api.mockImplementation(async (key: string, opts: { body: typeof view.local }) => {
++    if (key.startsWith("PUT"))
++      view = { ...view, local: { revision: view.local.revision + 1, rule: opts.body.rule } };
++    return view;
++  });
++  render(
++    <QueryClientProvider client={new QueryClient()}>
++      <PlaybackPolicy user={7} device="tv" />
++    </QueryClientProvider>,
++  );
++  await user.click(screen.getByText("Playback policy"));
++  await user.selectOptions(
++    await screen.findByLabelText("HEVC decoder bitrate for original video"),
++    "override",
++  );
++  expect(screen.queryByLabelText("Automatic bandwidth estimates")).toBeNull();
++  const save = screen.getByRole("button", { name: "Save policy" });
++  expect(save).toBeDisabled();
++  await user.type(screen.getByLabelText("Decoder limit (kbps)"), "80000");
++  await user.click(save);
++  await waitFor(() =>
++    expect(api).toHaveBeenCalledWith(
++      "PUT /api/v2/admin/playback-policy",
++      expect.objectContaining({
++        query: { user_id: "7", device_id: "tv" },
++        body: { revision: 2, rule: { ...rule, hevc: "override", decoder_kbps: 80000 } },
++      }),
++    ),
++  );
++  await user.click(await screen.findByRole("button", { name: "Reset to inherited values" }));
++  await waitFor(() =>
++    expect(api).toHaveBeenCalledWith(
++      "PUT /api/v2/admin/playback-policy",
++      expect.objectContaining({ body: { revision: 3, rule } }),
++    ),
++  );
++});
+diff --git a/web/src/components/admin/PlaybackPolicy.tsx b/web/src/components/admin/PlaybackPolicy.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..0607ff404ce7d373c00383b4cd06351b55a8a1e2
+--- /dev/null
++++ b/web/src/components/admin/PlaybackPolicy.tsx
+@@ -0,0 +1,360 @@
++import { useState } from "react";
++import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
++import { captureProfileRequestContext } from "@/api/client";
++import {
++  adminAuthorityScope,
++  captureAdminAuthority,
++  requireAdminAuthority,
++} from "@/api/v2/adminAuthority";
++import { v2, type V2Result } from "@/api/v2/request";
++import { Button } from "@/components/ui/button";
++import { Input } from "@/components/ui/input";
++import { useT, type MessageKey, type Translate } from "@/i18n";
++
++type View = V2Result<"GET /api/v2/admin/playback-policy">;
++type Rule = View["local"]["rule"];
++type Scope = { user?: number; device?: string };
++const base = "web.admin.playbackPolicy." as const;
++const empty: Rule = { network: "", hevc: "", decoder_kbps: 0, level_kbps: 0 };
++const network = ["", "automatic", "advisory", "disabled"] as const;
++const hevc = ["", "reported", "override", "unlimited"] as const;
++const scopeKeys = ["global", "device", "account", "upstream", "unregistered"];
++function label(t: Translate, value: string) {
++  if (!value) return t("web.admin.playbackPolicy.inherit");
++  return scopeKeys.includes(value) || [...network, ...hevc].some((item) => item === value)
++    ? t((base + value) as MessageKey)
++    : value;
++}
++function Summary({ policy, features }: { policy: View["effective"]; features?: View }) {
++  const t = useT();
++  return (
++    <div className="text-muted-foreground flex flex-wrap gap-x-3 gap-y-1 text-sm">
++      {features?.bandwidth_available !== false && (
++        <span>
++          {label(t, policy.network)} <small>{label(t, policy.network_scope)}</small>
++        </span>
++      )}
++      {features?.hevc_available !== false && (
++        <span>
++          {label(t, policy.hevc)} {policy.decoder_kbps || null}
++          <small className="ms-1">{label(t, policy.decoder_scope)}</small>
++        </span>
++      )}
++      {policy.level_kbps > 0 && (
++        <span>
++          {t("web.admin.playbackPolicy.levelRate")} {policy.level_kbps}
++        </span>
++      )}
++      <span>
++        {t("web.admin.playbackPolicy.revision")} {policy.revision}
++      </span>
++    </div>
++  );
++}
++
++export function PlaybackPolicy(scope: Scope) {
++  const t = useT();
++  const [shown, setShown] = useState(false);
++  const kind = scope.device ? "device" : scope.user ? "account" : "global";
++  return (
++    <details
++      className="border-border bg-surface/30 my-3 rounded-lg border p-4"
++      onToggle={(event) => setShown(event.currentTarget.open)}
++    >
++      <summary className="cursor-pointer text-sm font-semibold">
++        {t("web.admin.playbackPolicy.title")}
++        <span className="text-muted-foreground ms-2">{label(t, kind)}</span>
++      </summary>
++      {shown && <PolicyPanel {...scope} />}
++    </details>
++  );
++}
++
++function PolicyPanel({ user, device }: Scope) {
++  const t = useT();
++  const client = useQueryClient();
++  const authority = captureProfileRequestContext();
++  const key = ["admin", "playback-policy", adminAuthorityScope(authority), user, device];
++  const query = { user_id: user ? String(user) : undefined, device_id: device };
++  const read = useQuery({
++    queryKey: key,
++    enabled: !!authority,
++    retry: false,
++    queryFn: async () => {
++      const profileContext = authority ?? captureAdminAuthority();
++      requireAdminAuthority(profileContext);
++      const response = await v2("GET /api/v2/admin/playback-policy", { profileContext, query });
++      requireAdminAuthority(profileContext);
++      return response;
++    },
++  });
++  const save = useMutation({
++    retry: false,
++    mutationFn: async (body: View["local"]) => {
++      const profileContext = authority ?? captureAdminAuthority();
++      requireAdminAuthority(profileContext);
++      const response = await v2("PUT /api/v2/admin/playback-policy", {
++        profileContext,
++        query,
++        body,
++      });
++      requireAdminAuthority(profileContext);
++      return response;
++    },
++    onSuccess: (data) => {
++      client.setQueryData(key, data);
++      void client.invalidateQueries({ queryKey: key.slice(0, 3) });
++    },
++  });
++  if (read.isError)
++    return (
++      <div role="alert">
++        {t("web.admin.playbackPolicy.load")}
++        <Button variant="outline" onClick={() => void read.refetch()}>
++          {t("web.admin.playbackPolicy.reload")}
++        </Button>
++      </div>
++    );
++  if (!read.data) return null;
++  const data = read.data;
++  if (!data.hevc_available && !data.bandwidth_available)
++    return <p>{t("web.admin.playbackPolicy.unavailable")}</p>;
++  return (
++    <div className="mt-4 space-y-3 text-sm">
++      <p className="text-muted-foreground">
++        {t("web.admin.playbackPolicy.warning")} {t("web.admin.playbackPolicy.scopeHint")}
++      </p>
++      {user && (
++        <div>
++          {t("web.admin.playbackPolicy.inherited")}
++          <Summary features={data} policy={data.inherited} />
++        </div>
++      )}
++      <div>
++        {t("web.admin.playbackPolicy.effective")}
++        <Summary features={data} policy={data.effective} />
++      </div>
++      <RuleEditor
++        key={data.local.revision}
++        initial={data.local.rule}
++        hevcAvailable={data.hevc_available}
++        bandwidthAvailable={data.bandwidth_available}
++        device={!!device}
++        registered={data.registered}
++        pending={save.isPending}
++        submit={(rule) => save.mutate({ revision: data.local.revision, rule })}
++      />
++      {save.isSuccess && <p role="status">{t("web.admin.playbackPolicy.saved")}</p>}
++      {save.isError && (
++        <div role="alert">
++          {t("web.admin.playbackPolicy.error")}
++          <Button
++            variant="outline"
++            onClick={() => {
++              save.reset();
++              void read.refetch();
++            }}
++          >
++            {t("web.admin.playbackPolicy.reload")}
++          </Button>
++        </div>
++      )}
++    </div>
++  );
++}
++
++function RuleEditor({
++  initial,
++  hevcAvailable,
++  bandwidthAvailable,
++  device,
++  registered,
++  pending,
++  submit,
++}: {
++  initial: Rule;
++  hevcAvailable: boolean;
++  bandwidthAvailable: boolean;
++  device: boolean;
++  registered: boolean;
++  pending: boolean;
++  submit: (rule: Rule) => void;
++}) {
++  const t = useT();
++  const [rule, setRule] = useState(initial);
++  const [advanced, setAdvanced] = useState(rule.level_kbps > 0);
++  const valid = (n: number) => Number.isInteger(n) && n >= 100 && n <= 1000000;
++  const invalid =
++    (rule.hevc === "override" && !valid(rule.decoder_kbps)) ||
++    (advanced && !valid(rule.level_kbps));
++  const locked = device && !registered;
++  const inputClass =
++    "bg-background border-input mt-1 block h-10 w-full rounded-md border px-2 text-sm";
++  return (
++    <div className="space-y-3">
++      {locked && <p>{t("web.admin.playbackPolicy.registration")}</p>}
++      <fieldset className="grid gap-3 sm:grid-cols-2" disabled={pending || locked}>
++        {bandwidthAvailable && (
++          <label>
++            {t("web.admin.playbackPolicy.network")}
++            <select
++              className={inputClass}
++              value={rule.network}
++              onChange={(e) => setRule({ ...rule, network: e.target.value as Rule["network"] })}
++            >
++              {network.map((m) => (
++                <option key={m} value={m}>
++                  {label(t, m)}
++                </option>
++              ))}
++            </select>
++          </label>
++        )}
++        {hevcAvailable && (
++          <label>
++            {t("web.admin.playbackPolicy.hevc")}
++            <select
++              className={inputClass}
++              value={rule.hevc}
++              onChange={(e) =>
++                setRule({ ...rule, hevc: e.target.value as Rule["hevc"], decoder_kbps: 0 })
++              }
++            >
++              {hevc.map((m) => (
++                <option key={m} value={m}>
++                  {label(t, m)}
++                </option>
++              ))}
++            </select>
++          </label>
++        )}
++        {hevcAvailable && rule.hevc === "override" && (
++          <label>
++            {t("web.admin.playbackPolicy.decoderRate")}
++            <Input
++              type="number"
++              min={100}
++              max={1000000}
++              value={rule.decoder_kbps || ""}
++              onChange={(e) => setRule({ ...rule, decoder_kbps: Number(e.target.value) })}
++            />
++          </label>
++        )}
++        {hevcAvailable && device && (
++          <label className="flex items-center gap-2 sm:col-span-2">
++            <input
++              type="checkbox"
++              checked={advanced}
++              onChange={(e) => {
++                setAdvanced(e.target.checked);
++                setRule({ ...rule, level_kbps: 0 });
++              }}
++            />
++            {t("web.admin.playbackPolicy.level")}
++          </label>
++        )}
++        {hevcAvailable && advanced && (
++          <label>
++            {t("web.admin.playbackPolicy.levelRate")}
++            <Input
++              type="number"
++              min={100}
++              max={1000000}
++              value={rule.level_kbps || ""}
++              onChange={(e) => setRule({ ...rule, level_kbps: Number(e.target.value) })}
++            />
++          </label>
++        )}
++      </fieldset>
++      {invalid && <p role="alert">{t("web.admin.playbackPolicy.range")}</p>}
++      <div className="flex flex-wrap gap-2">
++        <Button type="button" disabled={pending || locked || invalid} onClick={() => submit(rule)}>
++          {t("web.admin.playbackPolicy.save")}
++        </Button>
++        <Button type="button" variant="outline" disabled={pending} onClick={() => submit(empty)}>
++          {t("web.admin.playbackPolicy.reset")}
++        </Button>
++      </div>
++    </div>
++  );
++}
++
++export function PlaybackPolicyDecision({ session }: { session: string }) {
++  const t = useT();
++  const [open, setOpen] = useState(false);
++  const authority = captureProfileRequestContext();
++  const { data: d, isError } = useQuery({
++    queryKey: ["admin", "playback-decision", adminAuthorityScope(authority), session],
++    enabled: open && !!authority,
++    retry: false,
++    refetchInterval: open ? 10000 : false,
++    queryFn: async () => {
++      const profileContext = authority ?? captureAdminAuthority();
++      requireAdminAuthority(profileContext);
++      const response = await v2("GET /api/v2/admin/playback-policy/sessions/{session_id}", {
++        profileContext,
++        path: { session_id: session },
++      });
++      requireAdminAuthority(profileContext);
++      return response;
++    },
++  });
++  const pair = (...xs: (number | string)[]) => xs.map((x) => x || "—").join(" / ");
++  const facts = d
++    ? {
++        operation: pair(d.operation, d.failure),
++        raw: pair(d.raw_estimate_kbps, d.observed_kbps, d.raw_source),
++        stored: pair(d.probe_kbps, d.sample_kbps),
++        learned: pair(d.learned_kbps, d.learned_until),
++        budget: pair(d.effective_estimate_kbps, d.auto_budget_kbps),
++        caps: pair(d.viewer_cap_kbps, d.server_cap_kbps),
++        quality: d.quality,
++        files: pair(d.requested_file, d.effective_file),
++        source: pair(d.source_codec, d.source_kbps, d.source_level),
++        decoder: pair(d.reported_decoder_kbps, d.effective_decoder_kbps),
++        levelBounds: pair(d.decoder_level, d.reported_level_kbps, d.effective_level_kbps),
++        hdr: pair(d.hdr10_kbps),
++        evidence: d.decoder_evidence,
++        route: pair(d.delivery, d.decision),
++        adaptation: d.adaptation,
++      }
++    : {};
++  return (
++    <details
++      onToggle={(e) => setOpen(e.currentTarget.open)}
++      className="border-border m-4 rounded-md border p-3 text-sm"
++    >
++      <summary className="cursor-pointer font-semibold">
++        {t("web.admin.playbackPolicy.title")}
++      </summary>
++      {(isError || (d && !d.operation)) && t("web.admin.playbackPolicy.load")}
++      {d?.operation && (
++        <div className="mt-3 space-y-2">
++          <Summary policy={d.policy} />
++          {d.source_codec && (
++            <strong>
++              {d.video_copied
++                ? t("web.admin.playbackPolicy.copy")
++                : t("web.admin.playbackPolicy.encode")}
++            </strong>
++          )}
++          {["disabled", "advisory"].includes(d.policy.network) && (
++            <p>{t("web.admin.playbackPolicy.ignored")}</p>
++          )}
++          <p className="text-muted-foreground">{t("web.admin.playbackPolicy.unknown")}</p>
++          <dl className="grid grid-cols-2 gap-2">
++            {Object.entries(facts).map(
++              ([k, value]) =>
++                value && (
++                  <div key={k} className="contents">
++                    <dt className="text-muted-foreground">{t((base + k) as MessageKey)}</dt>
++                    <dd className="break-words">{value}</dd>
++                  </div>
++                ),
++            )}
++          </dl>
++        </div>
++      )}
++    </details>
++  );
++}
+diff --git a/web/src/locales/ar-XB.json b/web/src/locales/ar-XB.json
+index ad72528a214cd2bf149b7a70ee4763a5cc165e29..916faf45153469697a4e7ae647e628ef6f5feab9 100644
+--- a/web/src/locales/ar-XB.json
++++ b/web/src/locales/ar-XB.json
+@@ -172854,5 +172854,311 @@
+       "type": 0,
+       "value": "\u200F\u202Ethe host\u202C"
+     }
++  ],
++  "web.admin.playbackPolicy.unavailable": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ENo playback options are installed.\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.title": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPlayback policy\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.global": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAll accounts\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.account": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAccount\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.device": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDevice\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.upstream": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EServer default\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.network": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAutomatic bandwidth estimates\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.hevc": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EHEVC decoder bitrate for original video\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.level": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAllow higher HEVC level tags up to a custom bitrate\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.decoderRate": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDecoder limit (kbps)\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.levelRate": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EHigher-level limit (kbps)\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.warning": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EChanges apply on the next playback attempt. Ignoring estimates can cause buffering. Higher decoder limits can cause playback failures. Test on one signed-in device first.\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.scopeHint": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EViewer choices and access limits still apply. Decoder changes require a registered login. 1 Mbps equals 1,000 kbps.\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.automatic": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAutomatic\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.advisory": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAdvisory (keep learning)\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.disabled": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDisabled (stop learning)\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.reported": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EReported\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.override": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ECustom\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.unlimited": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ENo explicit limit\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.inherit": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInherit\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.inherited": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInherited\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.effective": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EEffective\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.save": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESave policy\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.reset": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EReset to inherited values\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.error": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EUnable to save. Check the values and device login, then reload to check for changes.\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.load": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPolicy unavailable\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.reload": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EReload\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.saved": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESaved for the next playback attempt\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.range": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EEnter a whole number from 100 to 1,000,000 kbps.\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.registration": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESign in again on this device before adding an override. You can still clear the stored rule.\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.revision": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ERevision\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.raw": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EClient estimate / observed throughput\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.stored": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EProbe / playback sample\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.learned": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ELearned limit / expiry\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.budget": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EEffective estimate / automatic budget\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.caps": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EViewer / server caps\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.quality": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EViewer quality\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.files": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ERequested / selected file\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.source": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EVideo codec / kbps / level\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.decoder": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EReported / effective HEVC limit\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.levelBounds": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDecoder level / reported / effective limit\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.hdr": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EHDR10 output limit\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.route": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDelivery / reason\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.copy": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EOriginal video copied\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.encode": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EVideo encoded\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.adaptation": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAdaptation reasons\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.operation": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EOperation / failure\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.ignored": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAutomatic estimates ignored for planning\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.unknown": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EA dash indicates missing evidence or no bound. Rates are in kbps.\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.unregistered": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EUnregistered\u202C"
++    }
++  ],
++  "web.admin.playbackPolicy.evidence": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDecoder evidence\u202C"
++    }
+   ]
+ }
+diff --git a/web/src/locales/en-XA.json b/web/src/locales/en-XA.json
+index 8366d7c1be86f5d2fa9865f1311c9612524b15c6..8f843e1afe1f74991734d461656be5b8e3b81b25 100644
+--- a/web/src/locales/en-XA.json
++++ b/web/src/locales/en-XA.json
+@@ -178782,5 +178782,311 @@
+       "type": 0,
+       "value": "⟦ţĥé ĥöšţ~~~~⟧"
+     }
++  ],
++  "web.admin.playbackPolicy.unavailable": [
++    {
++      "type": 0,
++      "value": "⟦Ñö þļåýƀåçķ öþţîöñš åŕé îñšţåļļéđ.~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.title": [
++    {
++      "type": 0,
++      "value": "⟦Þļåýƀåçķ þöļîçý~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.global": [
++    {
++      "type": 0,
++      "value": "⟦Åļļ åççöûñţš~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.account": [
++    {
++      "type": 0,
++      "value": "⟦Åççöûñţ~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.device": [
++    {
++      "type": 0,
++      "value": "⟦Đéṽîçé~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.upstream": [
++    {
++      "type": 0,
++      "value": "⟦Šéŕṽéŕ đéƒåûļţ~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.network": [
++    {
++      "type": 0,
++      "value": "⟦Åûţöɱåţîç ƀåñđŵîđţĥ éšţîɱåţéš~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.hevc": [
++    {
++      "type": 0,
++      "value": "⟦ĤÉṼÇ đéçöđéŕ ƀîţŕåţé ƒöŕ öŕîĝîñåļ ṽîđéö~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.level": [
++    {
++      "type": 0,
++      "value": "⟦Åļļöŵ ĥîĝĥéŕ ĤÉṼÇ ļéṽéļ ţåĝš ûþ ţö å çûšţöɱ ƀîţŕåţé~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.decoderRate": [
++    {
++      "type": 0,
++      "value": "⟦Đéçöđéŕ ļîɱîţ (ķƀþš)~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.levelRate": [
++    {
++      "type": 0,
++      "value": "⟦Ĥîĝĥéŕ-ļéṽéļ ļîɱîţ (ķƀþš)~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.warning": [
++    {
++      "type": 0,
++      "value": "⟦Çĥåñĝéš åþþļý öñ ţĥé ñéẋţ þļåýƀåçķ åţţéɱþţ. Îĝñöŕîñĝ éšţîɱåţéš çåñ çåûšé ƀûƒƒéŕîñĝ. Ĥîĝĥéŕ đéçöđéŕ ļîɱîţš çåñ çåûšé þļåýƀåçķ ƒåîļûŕéš. Ţéšţ öñ öñé šîĝñéđ-îñ đéṽîçé ƒîŕšţ.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.scopeHint": [
++    {
++      "type": 0,
++      "value": "⟦Ṽîéŵéŕ çĥöîçéš åñđ åççéšš ļîɱîţš šţîļļ åþþļý. Đéçöđéŕ çĥåñĝéš ŕéǫûîŕé å ŕéĝîšţéŕéđ ļöĝîñ. 1 Ṁƀþš éǫûåļš 1,000 ķƀþš.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.automatic": [
++    {
++      "type": 0,
++      "value": "⟦Åûţöɱåţîç~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.advisory": [
++    {
++      "type": 0,
++      "value": "⟦Åđṽîšöŕý (ķééþ ļéåŕñîñĝ)~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.disabled": [
++    {
++      "type": 0,
++      "value": "⟦Đîšåƀļéđ (šţöþ ļéåŕñîñĝ)~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.reported": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéþöŕţéđ~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.override": [
++    {
++      "type": 0,
++      "value": "⟦Çûšţöɱ~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.unlimited": [
++    {
++      "type": 0,
++      "value": "⟦Ñö éẋþļîçîţ ļîɱîţ~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.inherit": [
++    {
++      "type": 0,
++      "value": "⟦Îñĥéŕîţ~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.inherited": [
++    {
++      "type": 0,
++      "value": "⟦Îñĥéŕîţéđ~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.effective": [
++    {
++      "type": 0,
++      "value": "⟦Éƒƒéçţîṽé~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.save": [
++    {
++      "type": 0,
++      "value": "⟦Šåṽé þöļîçý~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.reset": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéšéţ ţö îñĥéŕîţéđ ṽåļûéš~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.error": [
++    {
++      "type": 0,
++      "value": "⟦Ûñåƀļé ţö šåṽé. Çĥéçķ ţĥé ṽåļûéš åñđ đéṽîçé ļöĝîñ, ţĥéñ ŕéļöåđ ţö çĥéçķ ƒöŕ çĥåñĝéš.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.load": [
++    {
++      "type": 0,
++      "value": "⟦Þöļîçý ûñåṽåîļåƀļé~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.reload": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéļöåđ~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.saved": [
++    {
++      "type": 0,
++      "value": "⟦Šåṽéđ ƒöŕ ţĥé ñéẋţ þļåýƀåçķ åţţéɱþţ~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.range": [
++    {
++      "type": 0,
++      "value": "⟦Éñţéŕ å ŵĥöļé ñûɱƀéŕ ƒŕöɱ 100 ţö 1,000,000 ķƀþš.~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.registration": [
++    {
++      "type": 0,
++      "value": "⟦Šîĝñ îñ åĝåîñ öñ ţĥîš đéṽîçé ƀéƒöŕé åđđîñĝ åñ öṽéŕŕîđé. Ýöû çåñ šţîļļ çļéåŕ ţĥé šţöŕéđ ŕûļé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.revision": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéṽîšîöñ~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.raw": [
++    {
++      "type": 0,
++      "value": "⟦Çļîéñţ éšţîɱåţé / öƀšéŕṽéđ ţĥŕöûĝĥþûţ~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.stored": [
++    {
++      "type": 0,
++      "value": "⟦Þŕöƀé / þļåýƀåçķ šåɱþļé~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.learned": [
++    {
++      "type": 0,
++      "value": "⟦Ļéåŕñéđ ļîɱîţ / éẋþîŕý~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.budget": [
++    {
++      "type": 0,
++      "value": "⟦Éƒƒéçţîṽé éšţîɱåţé / åûţöɱåţîç ƀûđĝéţ~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.caps": [
++    {
++      "type": 0,
++      "value": "⟦Ṽîéŵéŕ / šéŕṽéŕ çåþš~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.quality": [
++    {
++      "type": 0,
++      "value": "⟦Ṽîéŵéŕ ǫûåļîţý~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.files": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéǫûéšţéđ / šéļéçţéđ ƒîļé~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.source": [
++    {
++      "type": 0,
++      "value": "⟦Ṽîđéö çöđéç / ķƀþš / ļéṽéļ~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.decoder": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéþöŕţéđ / éƒƒéçţîṽé ĤÉṼÇ ļîɱîţ~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.levelBounds": [
++    {
++      "type": 0,
++      "value": "⟦Đéçöđéŕ ļéṽéļ / ŕéþöŕţéđ / éƒƒéçţîṽé ļîɱîţ~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.hdr": [
++    {
++      "type": 0,
++      "value": "⟦ĤĐŔ10 öûţþûţ ļîɱîţ~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.route": [
++    {
++      "type": 0,
++      "value": "⟦Đéļîṽéŕý / ŕéåšöñ~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.copy": [
++    {
++      "type": 0,
++      "value": "⟦Öŕîĝîñåļ ṽîđéö çöþîéđ~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.encode": [
++    {
++      "type": 0,
++      "value": "⟦Ṽîđéö éñçöđéđ~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.adaptation": [
++    {
++      "type": 0,
++      "value": "⟦Åđåþţåţîöñ ŕéåšöñš~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.operation": [
++    {
++      "type": 0,
++      "value": "⟦Öþéŕåţîöñ / ƒåîļûŕé~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.ignored": [
++    {
++      "type": 0,
++      "value": "⟦Åûţöɱåţîç éšţîɱåţéš îĝñöŕéđ ƒöŕ þļåññîñĝ~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.unknown": [
++    {
++      "type": 0,
++      "value": "⟦Å đåšĥ îñđîçåţéš ɱîššîñĝ éṽîđéñçé öŕ ñö ƀöûñđ. Ŕåţéš åŕé îñ ķƀþš.~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.unregistered": [
++    {
++      "type": 0,
++      "value": "⟦Ûñŕéĝîšţéŕéđ~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackPolicy.evidence": [
++    {
++      "type": 0,
++      "value": "⟦Đéçöđéŕ éṽîđéñçé~~~~~~~⟧"
++    }
+   ]
+ }
+diff --git a/web/src/locales/en.json b/web/src/locales/en.json
+index 66202e11063c9ff969694b28bc9c492419d48adc..b64d70187caf3014df8dd38b6fa8ca2a83ca1b1e 100644
+--- a/web/src/locales/en.json
++++ b/web/src/locales/en.json
+@@ -164870,5 +164870,311 @@
+       "type": 0,
+       "value": "the host"
+     }
++  ],
++  "web.admin.playbackPolicy.unavailable": [
++    {
++      "type": 0,
++      "value": "No playback options are installed."
++    }
++  ],
++  "web.admin.playbackPolicy.title": [
++    {
++      "type": 0,
++      "value": "Playback policy"
++    }
++  ],
++  "web.admin.playbackPolicy.global": [
++    {
++      "type": 0,
++      "value": "All accounts"
++    }
++  ],
++  "web.admin.playbackPolicy.account": [
++    {
++      "type": 0,
++      "value": "Account"
++    }
++  ],
++  "web.admin.playbackPolicy.device": [
++    {
++      "type": 0,
++      "value": "Device"
++    }
++  ],
++  "web.admin.playbackPolicy.upstream": [
++    {
++      "type": 0,
++      "value": "Server default"
++    }
++  ],
++  "web.admin.playbackPolicy.network": [
++    {
++      "type": 0,
++      "value": "Automatic bandwidth estimates"
++    }
++  ],
++  "web.admin.playbackPolicy.hevc": [
++    {
++      "type": 0,
++      "value": "HEVC decoder bitrate for original video"
++    }
++  ],
++  "web.admin.playbackPolicy.level": [
++    {
++      "type": 0,
++      "value": "Allow higher HEVC level tags up to a custom bitrate"
++    }
++  ],
++  "web.admin.playbackPolicy.decoderRate": [
++    {
++      "type": 0,
++      "value": "Decoder limit (kbps)"
++    }
++  ],
++  "web.admin.playbackPolicy.levelRate": [
++    {
++      "type": 0,
++      "value": "Higher-level limit (kbps)"
++    }
++  ],
++  "web.admin.playbackPolicy.warning": [
++    {
++      "type": 0,
++      "value": "Changes apply on the next playback attempt. Ignoring estimates can cause buffering. Higher decoder limits can cause playback failures. Test on one signed-in device first."
++    }
++  ],
++  "web.admin.playbackPolicy.scopeHint": [
++    {
++      "type": 0,
++      "value": "Viewer choices and access limits still apply. Decoder changes require a registered login. 1 Mbps equals 1,000 kbps."
++    }
++  ],
++  "web.admin.playbackPolicy.automatic": [
++    {
++      "type": 0,
++      "value": "Automatic"
++    }
++  ],
++  "web.admin.playbackPolicy.advisory": [
++    {
++      "type": 0,
++      "value": "Advisory (keep learning)"
++    }
++  ],
++  "web.admin.playbackPolicy.disabled": [
++    {
++      "type": 0,
++      "value": "Disabled (stop learning)"
++    }
++  ],
++  "web.admin.playbackPolicy.reported": [
++    {
++      "type": 0,
++      "value": "Reported"
++    }
++  ],
++  "web.admin.playbackPolicy.override": [
++    {
++      "type": 0,
++      "value": "Custom"
++    }
++  ],
++  "web.admin.playbackPolicy.unlimited": [
++    {
++      "type": 0,
++      "value": "No explicit limit"
++    }
++  ],
++  "web.admin.playbackPolicy.inherit": [
++    {
++      "type": 0,
++      "value": "Inherit"
++    }
++  ],
++  "web.admin.playbackPolicy.inherited": [
++    {
++      "type": 0,
++      "value": "Inherited"
++    }
++  ],
++  "web.admin.playbackPolicy.effective": [
++    {
++      "type": 0,
++      "value": "Effective"
++    }
++  ],
++  "web.admin.playbackPolicy.save": [
++    {
++      "type": 0,
++      "value": "Save policy"
++    }
++  ],
++  "web.admin.playbackPolicy.reset": [
++    {
++      "type": 0,
++      "value": "Reset to inherited values"
++    }
++  ],
++  "web.admin.playbackPolicy.error": [
++    {
++      "type": 0,
++      "value": "Unable to save. Check the values and device login, then reload to check for changes."
++    }
++  ],
++  "web.admin.playbackPolicy.load": [
++    {
++      "type": 0,
++      "value": "Policy unavailable"
++    }
++  ],
++  "web.admin.playbackPolicy.reload": [
++    {
++      "type": 0,
++      "value": "Reload"
++    }
++  ],
++  "web.admin.playbackPolicy.saved": [
++    {
++      "type": 0,
++      "value": "Saved for the next playback attempt"
++    }
++  ],
++  "web.admin.playbackPolicy.range": [
++    {
++      "type": 0,
++      "value": "Enter a whole number from 100 to 1,000,000 kbps."
++    }
++  ],
++  "web.admin.playbackPolicy.registration": [
++    {
++      "type": 0,
++      "value": "Sign in again on this device before adding an override. You can still clear the stored rule."
++    }
++  ],
++  "web.admin.playbackPolicy.revision": [
++    {
++      "type": 0,
++      "value": "Revision"
++    }
++  ],
++  "web.admin.playbackPolicy.raw": [
++    {
++      "type": 0,
++      "value": "Client estimate / observed throughput"
++    }
++  ],
++  "web.admin.playbackPolicy.stored": [
++    {
++      "type": 0,
++      "value": "Probe / playback sample"
++    }
++  ],
++  "web.admin.playbackPolicy.learned": [
++    {
++      "type": 0,
++      "value": "Learned limit / expiry"
++    }
++  ],
++  "web.admin.playbackPolicy.budget": [
++    {
++      "type": 0,
++      "value": "Effective estimate / automatic budget"
++    }
++  ],
++  "web.admin.playbackPolicy.caps": [
++    {
++      "type": 0,
++      "value": "Viewer / server caps"
++    }
++  ],
++  "web.admin.playbackPolicy.quality": [
++    {
++      "type": 0,
++      "value": "Viewer quality"
++    }
++  ],
++  "web.admin.playbackPolicy.files": [
++    {
++      "type": 0,
++      "value": "Requested / selected file"
++    }
++  ],
++  "web.admin.playbackPolicy.source": [
++    {
++      "type": 0,
++      "value": "Video codec / kbps / level"
++    }
++  ],
++  "web.admin.playbackPolicy.decoder": [
++    {
++      "type": 0,
++      "value": "Reported / effective HEVC limit"
++    }
++  ],
++  "web.admin.playbackPolicy.levelBounds": [
++    {
++      "type": 0,
++      "value": "Decoder level / reported / effective limit"
++    }
++  ],
++  "web.admin.playbackPolicy.hdr": [
++    {
++      "type": 0,
++      "value": "HDR10 output limit"
++    }
++  ],
++  "web.admin.playbackPolicy.route": [
++    {
++      "type": 0,
++      "value": "Delivery / reason"
++    }
++  ],
++  "web.admin.playbackPolicy.copy": [
++    {
++      "type": 0,
++      "value": "Original video copied"
++    }
++  ],
++  "web.admin.playbackPolicy.encode": [
++    {
++      "type": 0,
++      "value": "Video encoded"
++    }
++  ],
++  "web.admin.playbackPolicy.adaptation": [
++    {
++      "type": 0,
++      "value": "Adaptation reasons"
++    }
++  ],
++  "web.admin.playbackPolicy.operation": [
++    {
++      "type": 0,
++      "value": "Operation / failure"
++    }
++  ],
++  "web.admin.playbackPolicy.ignored": [
++    {
++      "type": 0,
++      "value": "Automatic estimates ignored for planning"
++    }
++  ],
++  "web.admin.playbackPolicy.unknown": [
++    {
++      "type": 0,
++      "value": "A dash indicates missing evidence or no bound. Rates are in kbps."
++    }
++  ],
++  "web.admin.playbackPolicy.unregistered": [
++    {
++      "type": 0,
++      "value": "Unregistered"
++    }
++  ],
++  "web.admin.playbackPolicy.evidence": [
++    {
++      "type": 0,
++      "value": "Decoder evidence"
++    }
+   ]
+ }
+diff --git a/web/src/locales/keys.ts b/web/src/locales/keys.ts
+index 5f4ab0538263fd9f6d618b5e45d81f1990327ae9..86b991d7074792a0d3b1360f6e81977af8f69041 100644
+--- a/web/src/locales/keys.ts
++++ b/web/src/locales/keys.ts
+@@ -17555,7 +17555,58 @@ export type MessageKey =
+   | "web.watchTogether.voting.open"
+   | "web.watchTogether.voting.playForEveryone"
+   | "web.watchTogether.voting.ranked"
+-  | "web.watchTogether.voting.theHost";
++  | "web.watchTogether.voting.theHost"
++  | "web.admin.playbackPolicy.unavailable"
++  | "web.admin.playbackPolicy.title"
++  | "web.admin.playbackPolicy.global"
++  | "web.admin.playbackPolicy.account"
++  | "web.admin.playbackPolicy.device"
++  | "web.admin.playbackPolicy.upstream"
++  | "web.admin.playbackPolicy.network"
++  | "web.admin.playbackPolicy.hevc"
++  | "web.admin.playbackPolicy.level"
++  | "web.admin.playbackPolicy.decoderRate"
++  | "web.admin.playbackPolicy.levelRate"
++  | "web.admin.playbackPolicy.warning"
++  | "web.admin.playbackPolicy.scopeHint"
++  | "web.admin.playbackPolicy.automatic"
++  | "web.admin.playbackPolicy.advisory"
++  | "web.admin.playbackPolicy.disabled"
++  | "web.admin.playbackPolicy.reported"
++  | "web.admin.playbackPolicy.override"
++  | "web.admin.playbackPolicy.unlimited"
++  | "web.admin.playbackPolicy.inherit"
++  | "web.admin.playbackPolicy.inherited"
++  | "web.admin.playbackPolicy.effective"
++  | "web.admin.playbackPolicy.save"
++  | "web.admin.playbackPolicy.reset"
++  | "web.admin.playbackPolicy.error"
++  | "web.admin.playbackPolicy.load"
++  | "web.admin.playbackPolicy.reload"
++  | "web.admin.playbackPolicy.saved"
++  | "web.admin.playbackPolicy.range"
++  | "web.admin.playbackPolicy.registration"
++  | "web.admin.playbackPolicy.revision"
++  | "web.admin.playbackPolicy.raw"
++  | "web.admin.playbackPolicy.stored"
++  | "web.admin.playbackPolicy.learned"
++  | "web.admin.playbackPolicy.budget"
++  | "web.admin.playbackPolicy.caps"
++  | "web.admin.playbackPolicy.quality"
++  | "web.admin.playbackPolicy.files"
++  | "web.admin.playbackPolicy.source"
++  | "web.admin.playbackPolicy.decoder"
++  | "web.admin.playbackPolicy.levelBounds"
++  | "web.admin.playbackPolicy.hdr"
++  | "web.admin.playbackPolicy.route"
++  | "web.admin.playbackPolicy.copy"
++  | "web.admin.playbackPolicy.encode"
++  | "web.admin.playbackPolicy.adaptation"
++  | "web.admin.playbackPolicy.operation"
++  | "web.admin.playbackPolicy.ignored"
++  | "web.admin.playbackPolicy.unknown"
++  | "web.admin.playbackPolicy.unregistered"
++  | "web.admin.playbackPolicy.evidence";
+ 
+ export interface AppLocale {
+   tag: string;
+diff --git a/web/src/pages/AdminDevices.tsx b/web/src/pages/AdminDevices.tsx
+index c5deff9bdb040a81843d33cb10d68dc12ca1060b..75e262bf996b04e0a8bf19ec3587725b8391f820 100644
+--- a/web/src/pages/AdminDevices.tsx
++++ b/web/src/pages/AdminDevices.tsx
+@@ -1,3 +1,4 @@
++import { PlaybackPolicy } from "@/components/admin/PlaybackPolicy";
+ import { useMemo, useState } from "react";
+ import { useParams, useSearchParams } from "react-router";
+ import { Search, X } from "lucide-react";
+@@ -216,6 +217,7 @@ export default function AdminDevices() {
+         }
+       />
+ 
++      <PlaybackPolicy />
+       {/* fleet pulse */}
+       {!isLoading && devices.length > 0 && (
+         <FleetPulse
+diff --git a/web/src/pages/AdminUserDetail.tsx b/web/src/pages/AdminUserDetail.tsx
+index f66e08b4cbfd7a99b976e23ea6db1aeeaa5a163a..9bb332008c19613ef80b0f335c5b4a6e70ca2b73 100644
+--- a/web/src/pages/AdminUserDetail.tsx
++++ b/web/src/pages/AdminUserDetail.tsx
+@@ -1,3 +1,4 @@
++import { PlaybackPolicy } from "@/components/admin/PlaybackPolicy";
+ import { useEffect, useRef, useState } from "react";
+ import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
+ import { toast } from "sonner";
+@@ -317,6 +318,7 @@ function AdminUserDetailPage() {
+             <DownloadsTab user={account} />
+           </TabsContent>
+           <TabsContent value="preferences" className="min-w-0">
++            <PlaybackPolicy user={account.id} />
+             <PreferencesTab user={account} />
+           </TabsContent>
+         </Tabs>
+diff --git a/web/src/pages/admin-insights/LiveActivityTab.tsx b/web/src/pages/admin-insights/LiveActivityTab.tsx
+index 4e848ba711da7d4eb905aa8f921701ac7961ff02..39e06830978b8db4f1bae6a1fe5c3c853eda3707 100644
+--- a/web/src/pages/admin-insights/LiveActivityTab.tsx
++++ b/web/src/pages/admin-insights/LiveActivityTab.tsx
+@@ -1,3 +1,4 @@
++import { PlaybackPolicyDecision } from "@/components/admin/PlaybackPolicy";
+ import type { MouseEvent as ReactMouseEvent, ReactNode, RefObject } from "react";
+ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+ import { Link } from "react-router";
+@@ -1323,6 +1324,7 @@ function StreamDetailsSheet({
+               </div>
+             </SheetHeader>
+             <div className="@container min-h-0 flex-1 overflow-y-auto">
++              <PlaybackPolicyDecision session={shown.session_id} />
+               <PlaybackExpandedPanel
+                 id={panelId}
+                 session={shown}
+diff --git a/web/src/pages/adminDevices/DeviceDetailPanel.tsx b/web/src/pages/adminDevices/DeviceDetailPanel.tsx
+index f7db6216e0d643cd4b0ddf2fc9903fc4d8a3a2f7..a50c6665dca0fe069a3914f1365c18a02f6d27e7 100644
+--- a/web/src/pages/adminDevices/DeviceDetailPanel.tsx
++++ b/web/src/pages/adminDevices/DeviceDetailPanel.tsx
+@@ -1,3 +1,4 @@
++import { PlaybackPolicy } from "@/components/admin/PlaybackPolicy";
+ import { useMemo, useState } from "react";
+ import { Link } from "react-router";
+ import { AlertTriangle, ArrowUpRight } from "lucide-react";
+@@ -406,6 +407,7 @@ export function DeviceDetailPanel({
+         </div>
+       </header>
+ 
++      <PlaybackPolicy user={userId} device={deviceId} />
+       <DeviceConnections device={data} />
+ 
+       {settingsReady ? (

@@ -1,0 +1,617 @@
+From c48e021df0a9341ee9e8caafb41a1e87b074f636 Mon Sep 17 00:00:00 2001
+From: KrickRox maintainers <maintainers@krickrox.invalid>
+Date: Fri, 18 Dec 2026 03:02:04 -0500
+Subject: [PATCH] Separate bandwidth observations from enforcement and preserve
+ recovery intent
+
+---
+ .../api/handlers/playback_bandwidth_policy.go |  21 +++
+ .../playback_bandwidth_policy_test.go         | 139 ++++++++++++++++++
+ internal/api/handlers/playback_connection.go  |  37 ++++-
+ .../api/handlers/playback_connection_test.go  |  91 ++++++++++++
+ internal/api/handlers/playback_service.go     |   6 +-
+ internal/api/handlers/playback_v3.go          |  15 +-
+ internal/apiv2/admin_playback_policy.go       |  38 +++++
+ internal/apiv2/admin_playback_policy_test.go  |  52 +++++++
+ internal/apiv2/settings.go                    |   9 ++
+ internal/playback/policy_bandwidth.go         |   2 +-
+ scripts/ci/db-contracts.txt                   |   1 +
+ 11 files changed, 405 insertions(+), 6 deletions(-)
+ create mode 100644 internal/api/handlers/playback_bandwidth_policy.go
+ create mode 100644 internal/api/handlers/playback_bandwidth_policy_test.go
+
+diff --git a/internal/api/handlers/playback_bandwidth_policy.go b/internal/api/handlers/playback_bandwidth_policy.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a283146930256eee4fb1dd080018007a71bf965c
+--- /dev/null
++++ b/internal/api/handlers/playback_bandwidth_policy.go
+@@ -0,0 +1,21 @@
++package handlers
++
++import (
++	"context"
++	"time"
++
++	"github.com/Silo-Server/silo-server/internal/playback"
++)
++
++// Ignore only estimate changes. An explicit return to Auto without an
++// estimate, a cap change or a learned-limit reset retains upstream semantics.
++func ignoredEstimateIntent(p playback.AdminPolicy, req playback.ReplanRequestV3, start playback.StartRequestV3) bool {
++	quality, _ := playback.NormalizeQualityV3(req.QualityPreference)
++	return p.IgnoresEstimates() && req.BandwidthEstimateKbps != nil && quality == playback.QualityAutoV3 &&
++		start.QualityPreference == quality && optionalPositiveIntV3(req.BandwidthCapKbps) == optionalPositiveIntV3(start.BandwidthCapKbps) && req.LearnedLimit != playback.LearnedLimitClearV3
++}
++
++func rememberLimit(ctx context.Context, kbps int, until time.Time) {
++	d := policyDecision(ctx)
++	d.LearnedKbps, d.LearnedUntil = kbps, until.UTC().Format(time.RFC3339)
++}
+diff --git a/internal/api/handlers/playback_bandwidth_policy_test.go b/internal/api/handlers/playback_bandwidth_policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..424a41469b5740ab3f517300d7817ca254fff695
+--- /dev/null
++++ b/internal/api/handlers/playback_bandwidth_policy_test.go
+@@ -0,0 +1,139 @@
++package handlers
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/Silo-Server/silo-server/internal/playback"
++)
++
++func policySDRFixture(t *testing.T, mode string) (*PlaybackHandler, playback.StartRequestV3, *testPolicyReader) {
++	t.Helper()
++	file := v3HandlerFixtureFile(t)
++	file.Bitrate, file.VideoTracks[0].Bitrate = 9800, 9800
++	h := newKeyedPlaybackHandler(playback.NewSessionManager(0, 0), testPlaybackFileResolver{file: file})
++	h.InstallationID = serviceInstallation
++	h.PlaybackConfig = playbackTestConfig(writePlaybackTestFFmpeg(t), t.TempDir())
++	h.SettingsRepo = &mutablePlaybackSettingsV3{values: map[string]string{"transcode_enabled": "true"}}
++	presetLocalRegistryV3(h, playback.NewTransformationRegistryV3([]playback.TransformationSpecV3{
++		{Name: playback.TransformationAudioToAACV3, RecipeVersion: playback.TransformationAudioToAACRecipeVersionV3, Available: true},
++		{Name: playback.TransformationVideoToH264V3, RecipeVersion: "2", Available: true},
++	}))
++	h.ItemAccess = allowAllPlaybackItemAccess{}
++	reader := &testPolicyReader{policy: playback.AdminPolicy{PolicyRule: playback.PolicyRule{Network: mode}}}
++	h.PolicyReader = reader
++	req := v3HandlerStartRequest()
++	req.QualityPreference = "auto"
++	req.Capabilities.Containers = []string{"mp4", "hls"}
++	req.BandwidthEstimateKbps = new(100)
++	req.ClientPlaybackContext.Deliveries[playback.DeliveryClassHLSV3] = playback.DeliveryCapabilityV3{Enabled: true, SupportedOnDevice: true}
++	return h, req, reader
++}
++
++func TestPlaybackPolicyRokuEstimate(t *testing.T) {
++	for _, mode := range []string{"automatic", "advisory", "disabled"} {
++		t.Run(mode, func(t *testing.T) {
++			h, req, reader := policySDRFixture(t, mode)
++			req.ClientPlaybackContext.Device.Platform = "roku"
++			resp, err := h.startPlaybackV2ForTest(t, req)
++			if err != nil || resp.PlaybackPlan == nil {
++				t.Fatalf("start %v %+v", err, resp.Terminal)
++			}
++			defer h.tm.CloseTranscodeSession(resp.SessionID, "")
++			rec, err := h.PlanStoreV3.GetAttempt(t.Context(), resp.SessionID)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if got := rec.PolicyDecision.VideoCopied; got != (mode != "automatic") || rec.PolicyDecision.RawEstimateKbps != 100 || rec.PolicyDecision.Policy.Network != mode {
++				t.Fatalf("decision %+v, recipe %s", rec.PolicyDecision, rec.FrozenRecipe.TargetVideoCodec)
++			}
++			if _, err = h.startPlaybackV2ForTest(t, req); err != nil || reader.reads != 1 {
++				t.Fatalf("replay %v, reads %d", err, reader.reads)
++			}
++		})
++	}
++}
++
++func TestPlaybackPolicyManualResolution(t *testing.T) {
++	h, req, _ := policySDRFixture(t, "advisory")
++	req.QualityPreference = "480p"
++	req.BandwidthEstimateKbps = nil
++	started, err := h.startPlaybackV2ForTest(t, req)
++	if err != nil || started.PlaybackPlan == nil {
++		t.Fatalf("manual resolution %v %+v", err, started.Terminal)
++	}
++	defer h.tm.CloseTranscodeSession(started.SessionID, "")
++	rec, err := h.PlanStoreV3.GetAttempt(t.Context(), started.SessionID)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if rec.PolicyDecision.VideoCopied || rec.NormalizedRequest.QualityPreference != "480p" || rec.FrozenRecipe.TargetResolution != "480p" {
++		t.Fatalf("manual resolution %+v target %q", rec.PolicyDecision, rec.FrozenRecipe.TargetResolution)
++	}
++}
++
++func TestPlaybackPolicyPinnedReplan(t *testing.T) {
++	for _, failure := range []bool{false, true} {
++		h, source, _, req := cellularMultiVersionFixtureV3(t)
++		if playback.HasHEVCPolicy {
++			req.Capabilities.VideoDecode[0].MaxBitrateKbps = 40000
++		}
++		reader := &testPolicyReader{policy: playback.AdminPolicy{Revision: 9, Registered: true, PolicyRule: playback.PolicyRule{Network: "advisory", HEVC: "override", DecoderKbps: 80000}}}
++		h.PolicyReader = reader
++		resp, err := h.startPlaybackV2ForTest(t, req)
++		if err != nil || resp.PlaybackPlan == nil || resp.PlaybackPlan.Delivery != playback.DeliveryOriginalHTTPV3 {
++			t.Fatalf("start %v %+v", err, resp.Terminal)
++		}
++		t.Cleanup(func() { h.tm.CloseTranscodeSession(resp.SessionID, "") })
++		reader.policy = playback.AdminPolicy{}
++		plan := resp.PlaybackPlan
++		if playback.HasHEVCPolicy {
++			req.Capabilities.VideoDecode[0].MaxBitrateKbps = 30000
++		}
++		r := playback.ReplanRequestV3{ProtocolVersion: 3, Operation: playback.ReplanOperationQualityChangeV3, PlaybackAttemptID: req.PlaybackAttemptID, ReplanRequestID: "quality-request-0001", FailedPlanID: plan.PlanID, PlanAttemptID: "quality-attempt-0001", PlanAttemptKey: plan.PlanAttemptKey, AttemptCount: 1, PositionSeconds: 30, QualityPreference: "auto", SelectedTracks: plan.SelectedTracks, Capabilities: req.Capabilities, ClientPlaybackContext: req.ClientPlaybackContext, ClientFeatures: req.ClientFeatures, BandwidthEstimateKbps: new(12000)}
++		send := func() (playback.DecisionResponseV3, error) {
++			return h.ReplanPlaybackV2(newAuthorizedPlaybackContext(), PlaybackCaller{UserID: 1, ProfileID: "profile-1", InstallationID: serviceInstallation}, resp.SessionID, PlaybackReplanCommand{Request: r})
++		}
++		if failure {
++			r.Operation = playback.ReplanOperationFailureRecoveryV3
++			r.AttemptedPlanKeys = []string{plan.PlanAttemptKey}
++			r.Failure.Classification = "decoder_failure"
++			next, err := send()
++			if err != nil || next.Terminal == nil && (next.PlaybackPlan == nil || next.PlaybackPlan.PlanAttemptKey == plan.PlanAttemptKey) {
++				t.Fatalf("failed route repeated %+v %v", next, err)
++			}
++			continue
++		}
++		for range 2 {
++			_, err = send()
++			var op *PlaybackOperationError
++			if !errors.As(err, &op) || op.Status != 400 {
++				t.Fatalf("estimate-only replan %v", err)
++			}
++		}
++		pinned, err := h.PlanStoreV3.GetAttempt(t.Context(), resp.SessionID)
++		if err != nil || pinned.CurrentPlanID != plan.PlanID || pinned.EffectiveMediaFileID != source.ID {
++			t.Fatalf("ignored estimate replaced plan %v", err)
++		}
++		r.ReplanRequestID = "manual-quality-0002"
++		r.BandwidthCapKbps = new(3000)
++		next, err := send()
++		if err != nil || next.PlaybackPlan == nil {
++			t.Fatalf("manual replan %v %+v", err, next.Terminal)
++		}
++		updated, err := h.PlanStoreV3.GetAttempt(t.Context(), resp.SessionID)
++		if err != nil || updated.PolicyDecision.Policy.Revision != 9 || updated.PolicyDecision.VideoCopied || updated.PolicyDecision.EffectiveEstimateKbps != 0 || updated.PolicyDecision.ViewerCapKbps != 3000 || reader.reads != 1 {
++			t.Fatalf("manual %+v %v", updated.PolicyDecision, err)
++		}
++	}
++}
++
++func TestPlaybackPolicyProbeRecommendation(t *testing.T) {
++	for _, mode := range []string{"automatic", "advisory", "disabled"} {
++		h, _, _ := policySDRFixture(t, mode)
++		view, err := h.PlaybackCapabilities(newAuthorizedPlaybackContext(), 1, "profile-1")
++		if err != nil || view.BandwidthProbeAutomatic != (mode != "disabled") {
++			t.Fatalf("%s recommendation=%v err=%v", mode, view.BandwidthProbeAutomatic, err)
++		}
++	}
++}
+diff --git a/internal/api/handlers/playback_connection.go b/internal/api/handlers/playback_connection.go
+index 57e68dd84b5e085cfba34f7d80a29aa321b145d3..4a93f51e26ef751838e4f3aca4ed4f79e45d04b4 100644
+--- a/internal/api/handlers/playback_connection.go
++++ b/internal/api/handlers/playback_connection.go
+@@ -44,8 +44,15 @@ func (h *PlaybackHandler) PlaybackConnection(ctx context.Context, device string,
+ 	// within the reading lifetime count toward the budget and retest schedule.
+ 	settings := h.playbackConfig()
+ 	probe, sample := h.currentReadings(state.Probe, state.PlaybackSample)
++	policy, err := h.ViewerPlaybackPolicy(ctx, device)
++	if err != nil {
++		return state, err
++	}
+ 	state.AutoBudgetKbps = connectionstore.Budget(probe, sample, state.LearnedLimit, requestBitrateCapV3(ctx))
+-	state.RetestAfter = connectionstore.RetestAfter(probe, state.LearnedLimit, h.bandwidthProbeTargetKbps(ctx), !settings.AutomaticBandwidthProbeOff)
++	state.RetestAfter = connectionstore.RetestAfter(probe, state.LearnedLimit, h.bandwidthProbeTargetKbps(ctx), !settings.AutomaticBandwidthProbeOff && policy.Network != "disabled")
++	if policy.IgnoresEstimates() {
++		state.AutoBudgetKbps = connectionstore.Budget(nil, nil, nil, requestBitrateCapV3(ctx))
++	}
+ 	return state, nil
+ }
+ 
+@@ -80,6 +87,8 @@ func (h *PlaybackHandler) applyConnectionReading(r *http.Request, req *playback.
+ // connection row (and whether a lookup ran) so applyLearnedLimitWithRow can
+ // reuse its learned limit without a second playback_connections query.
+ func (h *PlaybackHandler) applyConnectionReadingRow(r *http.Request, req *playback.StartRequestV3, key string) (*connectionstore.AdminConnection, bool, error) {
++	d := policyDecision(r.Context())
++	d.ProbeKbps, d.SampleKbps, d.LearnedKbps, d.LearnedUntil = 0, 0, 0, ""
+ 	if !playback.HasFeatureV3(req.ClientFeatures, playback.FeatureBufferingQualityV1) ||
+ 		req.QualityPreference != playback.QualityAutoV3 || req.BandwidthEstimateKbps != nil || req.LearnedLimit == playback.LearnedLimitIgnoreV3 {
+ 		return nil, false, nil
+@@ -93,6 +102,15 @@ func (h *PlaybackHandler) applyConnectionReadingRow(r *http.Request, req *playba
+ 		return nil, true, nil
+ 	}
+ 	probe, sample := h.currentReadings(c.Probe, c.PlaybackSample)
++	if c.LearnedLimit != nil {
++		rememberLimit(r.Context(), c.LearnedLimit.Kbps, c.LearnedLimit.ExpiresAt)
++	}
++	if probe != nil {
++		d.ProbeKbps = probe.Kbps
++	}
++	if sample != nil {
++		d.SampleKbps = sample.Kbps
++	}
+ 	if kbps := connectionstore.PlanningReading(key, probe, sample); kbps > 0 {
+ 		req.BandwidthEstimateKbps, req.BandwidthEstimateSource = &kbps, playback.BandwidthEstimateProbeV3
+ 	}
+@@ -134,6 +152,22 @@ func (h *PlaybackHandler) applyLearnedLimit(r *http.Request, req *playback.Start
+ }
+ 
+ func (h *PlaybackHandler) applyLearnedLimitWithRow(r *http.Request, req *playback.StartRequestV3, clientSent bool, key, record string, outputBound func() bool, prefetched *connectionstore.AdminConnection, hasPrefetched bool, clearAlso ...string) (*playback.BandwidthLimitV3, error) {
++	p := policyDecision(r.Context()).Policy
++	if p.IgnoresEstimates() {
++		// Retain observation, freshness, route attribution and explicit clear.
++		// Only scalar fields of this local observation are rewritten.
++		observation := *req
++		req.BandwidthEstimateKbps, req.BandwidthEstimateSource, req.ObservedThroughputKbps = nil, "", nil
++		if p.Network == "disabled" && observation.LearnedLimit != playback.LearnedLimitClearV3 {
++			return nil, nil
++		}
++		_, err := h.processLearnedLimit(r, &observation, clientSent, key, record, outputBound, prefetched, hasPrefetched, clearAlso...)
++		return nil, err
++	}
++	return h.processLearnedLimit(r, req, clientSent, key, record, outputBound, prefetched, hasPrefetched, clearAlso...)
++}
++
++func (h *PlaybackHandler) processLearnedLimit(r *http.Request, req *playback.StartRequestV3, clientSent bool, key, record string, outputBound func() bool, prefetched *connectionstore.AdminConnection, hasPrefetched bool, clearAlso ...string) (*playback.BandwidthLimitV3, error) {
+ 	if !playback.HasFeatureV3(req.ClientFeatures, playback.FeatureBufferingQualityV1) {
+ 		return nil, nil
+ 	}
+@@ -196,6 +230,7 @@ func (h *PlaybackHandler) applyLearnedLimitWithRow(r *http.Request, req *playbac
+ 		// The stricter request estimate wins; the limit did not lower the plan.
+ 		return nil, nil
+ 	}
++	rememberLimit(r.Context(), limit.Kbps, limit.ExpiresAt)
+ 	req.BandwidthEstimateKbps = new(limit.Kbps)
+ 	req.BandwidthEstimateSource = playback.BandwidthEstimateObservedRebufferV3
+ 	return &playback.BandwidthLimitV3{Kbps: limit.Kbps, Source: playback.BandwidthEstimateObservedRebufferV3, ExpiresAt: limit.ExpiresAt.UTC().Format(time.RFC3339)}, nil
+diff --git a/internal/api/handlers/playback_connection_test.go b/internal/api/handlers/playback_connection_test.go
+index 080170c8ccea3c9c6e03d1486ba98cc1497f55b9..92e0112409a22f751815c8ebc0fe4f301a7fbbfb 100644
+--- a/internal/api/handlers/playback_connection_test.go
++++ b/internal/api/handlers/playback_connection_test.go
+@@ -1198,3 +1198,94 @@ func checkPlanSummaryQueueFull(t *testing.T, reqCtx context.Context, h *Playback
+ 		t.Fatalf("summary with a full queue = %+v err=%v, want it written inline", c, err)
+ 	}
+ }
++
++func TestPlaybackPolicyObservationsDB(t *testing.T) {
++	pool := connectionTestPool(t)
++	ctx := t.Context()
++	var user int
++	if err := pool.QueryRow(ctx, `INSERT INTO users(username,role) VALUES($1,'user') RETURNING id`, fmt.Sprintf("policy-%d", time.Now().UnixNano())).Scan(&user); err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { _, _ = pool.Exec(context.WithoutCancel(ctx), `DELETE FROM users WHERE id=$1`, user) })
++	ctx = apimw.SetProfileID(apimw.SetClaims(ctx, &auth.Claims{UserID: user, Role: "user", TokenType: auth.TokenTypeAccess}), "profile-1")
++	ctx = clientip.SetContext(ctx, "192.168.1.10")
++	for _, network := range []string{"advisory", "disabled"} {
++		for _, kind := range []string{"probe", "sample", "learned", "rebuffer"} {
++			t.Run(network+"/"+kind, func(t *testing.T) {
++				h, source, _, req := cellularMultiVersionFixtureV3(t)
++				h.PolicyReader = &testPolicyReader{policy: playback.AdminPolicy{PolicyRule: playback.PolicyRule{Network: network}}}
++				h.Connections = &connectionstore.Store{Pool: pool}
++				req.ClientFeatures = append(req.ClientFeatures, playback.FeatureBufferingQualityV1)
++				device := network + kind
++				caller := PlaybackCaller{UserID: user, ProfileID: "profile-1", InstallationID: serviceInstallation, ConnectionDeviceID: device}
++				key, _ := connectionstore.Key(ctx, h.JWTSecret, connectionstore.ClassRegular, "")
++				var err error
++				switch kind {
++				case "probe":
++					err = h.Connections.ReportProbe(ctx, user, device, key, connectionstore.ProbeResult{Kbps: 12000, Bytes: 1500000, DurationMS: 1000, Transport: "wifi"}, 0)
++				case "sample":
++					err = h.Connections.ReportSample(ctx, user, device, key, 12000, time.Hour, time.Now())
++				case "learned":
++					err = h.Connections.Observe(ctx, user, device, key, 12000)
++				case "rebuffer":
++					req.BandwidthEstimateKbps = new(20000)
++					req.BandwidthEstimateSource = playback.BandwidthEstimateObservedRebufferV3
++					req.ObservedThroughputKbps = new(12000)
++				}
++				if err != nil {
++					t.Fatal(err)
++				}
++				started, err := h.StartPlaybackV2(ctx, caller, req)
++				if err != nil || started.PlaybackPlan == nil || started.PlaybackPlan.EffectiveMediaFileID != source.ID || started.PlaybackPlan.BandwidthLimit != nil {
++					t.Fatalf("start %v %+v", err, started)
++				}
++				defer h.tm.CloseTranscodeSession(started.SessionID, "")
++				rec, err := h.PlanStoreV3.GetAttempt(ctx, started.SessionID)
++				if err != nil || rec.NormalizedRequest.BandwidthEstimateKbps != nil || rec.NormalizedRequest.ObservedThroughputKbps != nil || !rec.PolicyDecision.VideoCopied {
++					t.Fatalf("effective plan %v %+v", err, rec.PolicyDecision)
++				}
++				row, err := h.Connections.Connection(ctx, user, device, key)
++				if err != nil {
++					t.Fatal(err)
++				}
++				if kind == "probe" && (row == nil || row.Probe == nil || rec.PolicyDecision.ProbeKbps != 12000) {
++					t.Fatal("missing probe")
++				}
++				if kind == "sample" && (row == nil || row.PlaybackSample == nil || rec.PolicyDecision.SampleKbps != 12000) {
++					t.Fatal("missing sample")
++				}
++				wantLimit := kind == "learned" || kind == "rebuffer" && network == "advisory"
++				if (row != nil && row.LearnedLimit != nil) != wantLimit {
++					t.Fatalf("unexpected learning %+v", row)
++				}
++				if wantLimit {
++					if row.LearnedLimit.Kbps != 12000 {
++						t.Fatalf("limit %+v", row.LearnedLimit)
++					}
++					if kind == "learned" {
++						// The stored observation is dormant, not deleted.
++						h.PolicyReader = &testPolicyReader{policy: playback.AdminPolicy{PolicyRule: playback.PolicyRule{Network: "automatic"}}}
++						req.PlaybackAttemptID = "automatic-attempt-0001"
++						resumed, err := h.StartPlaybackV2(ctx, caller, req)
++						if err != nil || resumed.PlaybackPlan == nil || resumed.PlaybackPlan.EffectiveMediaFileID == source.ID || resumed.PlaybackPlan.BandwidthLimit == nil {
++							t.Fatalf("return to Automatic failed to enforce the saved restriction: %v %+v", err, resumed.PlaybackPlan)
++						}
++						defer h.tm.CloseTranscodeSession(resumed.SessionID, "")
++						h.PolicyReader = &testPolicyReader{policy: playback.AdminPolicy{PolicyRule: playback.PolicyRule{Network: network}}}
++					}
++					req.PlaybackAttemptID = "clear-attempt-0001"
++					req.BandwidthEstimateKbps, req.BandwidthEstimateSource, req.ObservedThroughputKbps = nil, "", nil
++					req.LearnedLimit = playback.LearnedLimitClearV3
++					reset, err := h.StartPlaybackV2(ctx, caller, req)
++					if err != nil {
++						t.Fatal(err)
++					}
++					defer h.tm.CloseTranscodeSession(reset.SessionID, "")
++					if remaining, err := h.Connections.Get(ctx, user, device, key); err != nil || remaining != nil {
++						t.Fatalf("clear %+v %v", remaining, err)
++					}
++				}
++			})
++		}
++	}
++}
+diff --git a/internal/api/handlers/playback_service.go b/internal/api/handlers/playback_service.go
+index 21aaeed9284f613ae57c0e9527c4f1221b2a24b7..1190837078b862f01a593a945885af5ba7b6d634 100644
+--- a/internal/api/handlers/playback_service.go
++++ b/internal/api/handlers/playback_service.go
+@@ -212,7 +212,11 @@ func (h *PlaybackHandler) PlaybackCapabilities(ctx context.Context, userID int,
+ 	if settings.TranscodeEnabled {
+ 		view.Deliveries = append(view.Deliveries, playback.DeliveryTranscodeHLSV3)
+ 	}
+-	view.BandwidthProbeAutomatic = !settings.AutomaticBandwidthProbeOff
++	policy, err := h.ViewerPlaybackPolicy(ctx, "")
++	if err != nil {
++		return view, err
++	}
++	view.BandwidthProbeAutomatic = !settings.AutomaticBandwidthProbeOff && policy.Network != "disabled"
+ 	view.BandwidthProbeMaxAgeSeconds = int(settings.BandwidthProbeMaxAge() / time.Second)
+ 	view.BandwidthProbeTargetKbps = h.bandwidthProbeTargetKbps(ctx)
+ 	capability, _ := json.Marshal(view) // This view contains only JSON-safe scalar values.
+diff --git a/internal/api/handlers/playback_v3.go b/internal/api/handlers/playback_v3.go
+index 9853aeaa52925b0d37a39b1ab6a00894db649e07..e574dcf37a15455ac4e61d6edcd3fcba134f79fd 100644
+--- a/internal/api/handlers/playback_v3.go
++++ b/internal/api/handlers/playback_v3.go
+@@ -6039,6 +6039,9 @@ func (h *PlaybackHandler) replanPlaybackApplicationV3(r *http.Request, sessionID
+ 		if transport != nil {
+ 			transport.rollback()
+ 		}
++		if replanErr.reason == "unchanged_estimate" {
++			return playback.DecisionResponseV3{}, playbackOperationError(http.StatusBadRequest, "bad_request", replanErr.message)
++		}
+ 		if replanErr.dependencyUnavailable {
+ 			// A dependency that is down decides no replan: nothing is stored, the
+ 			// lease is released, and the same request runs again once it answers.
+@@ -6540,6 +6543,7 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 	proxyOriginRecovery := !userIntentOperation &&
+ 		req.Failure.Classification == "sourceRefused" &&
+ 		strings.HasPrefix(record.CurrentPlan.Stream.URL, "http")
++	ignoreEstimate := ignoredEstimateIntent(d.Policy, req, start)
+ 	intentChange := false
+ 	if seekScopedRecovery {
+ 		if err := validateSeekRecoveryRequestV3(record, req); err != nil {
+@@ -6572,13 +6576,13 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 			intentChange = audioSelectionDiffersFromStartV3(req.SelectedTracks, start) ||
+ 				subtitleSelectionDiffersFromStartV3(req.SelectedTracks, start)
+ 		case qualityChange:
+-			intentChange = qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
++			intentChange = !ignoreEstimate && qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
+ 		case outputChange:
+ 			intentChange = true
+ 		default:
+ 			switch req.Failure.Classification {
+ 			case "quality_changed":
+-				intentChange = qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
++				intentChange = !ignoreEstimate && qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
+ 			case "audio_track_changed":
+ 				intentChange = audioSelectionDiffersFromStartV3(req.SelectedTracks, start)
+ 			case "subtitle_track_changed":
+@@ -6818,7 +6822,7 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 	// A quality change, and an output change that went back to the requested
+ 	// edition, choose a version again. Under a buffering budget that must not
+ 	// be the source that stalled. A track change stays on the mounted version.
+-	choosesVersion := qualityChange || (intentChange && !pinnedTrackChange)
++	choosesVersion := qualityChange && !ignoreEstimate || (intentChange && !pinnedTrackChange)
+ 	edition := effectiveFile
+ 	if effectiveFile.EditionKey != requestedFile.EditionKey {
+ 		edition = requestedFile
+@@ -6974,6 +6978,11 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 		terminalRecord.PlanAttribution = playback.ReplanPlanAttribution(req.ReplanRequestID, nil)
+ 		return playback.NewTerminalResponseV3(result.Terminal.Reason, result.Terminal.Message, result.Terminal.Retryable), terminalRecord, nil, nil
+ 	}
++	// Refuse an estimate-only retry that would reload identical media.
++	// The existing invalid-intent response leaves the current session running.
++	if qualityChange && ignoreEstimate && result.Plan.PlanAttemptKey == record.CurrentPlan.PlanAttemptKey && result.Plan.PlanAttemptKey != "" {
++		return playback.DecisionResponseV3{}, *record, nil, &transportErrorV3{reason: "unchanged_estimate", message: "The estimate does not change this playback plan."}
++	}
+ 	// Replans degrade the same two ways starts do, and clients read the same
+ 	// contract: silently swapping audio to the default or turning subtitles
+ 	// off mid-session is worse than the refusal this replaced.
+diff --git a/internal/apiv2/admin_playback_policy.go b/internal/apiv2/admin_playback_policy.go
+index ca3113198a38896ee805714a3bdddd9f440fa4ef..05c4d453450a6282e90c9ba11fa4773cd828cf65 100644
+--- a/internal/apiv2/admin_playback_policy.go
++++ b/internal/apiv2/admin_playback_policy.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"errors"
+ 	"net/http"
++	"sync"
+ 
+ 	"github.com/Silo-Server/silo-server/internal/playback"
+ 	"github.com/Silo-Server/silo-server/internal/settingscontract"
+@@ -102,3 +103,40 @@ func (reg *Registry) playbackPolicy(ctx context.Context, in PlaybackPolicyTarget
+ 	}
+ 	return &PlaybackPolicyOutput{Body: view}, nil
+ }
++
++// Project Never only on effective viewer reads. Leave authored values, edit
++// APIs, administrator inspection and the settings revision untouched.
++func (reg *Registry) playbackSetting(ctx context.Context, device string) func([]EffectiveSettingValue) *Problem {
++	svc, ok := reg.deps.Playback.(interface {
++		ViewerPlaybackPolicy(context.Context, string) (playback.AdminPolicy, error)
++	})
++	read := sync.OnceValues(func() (playback.AdminPolicy, error) {
++		return svc.ViewerPlaybackPolicy(ctx, device)
++	})
++	return func(items []EffectiveSettingValue) *Problem {
++		if !ok {
++			return nil
++		}
++		for i := range items {
++			v := &items[i]
++			if v.Key != "playback.buffering_quality_mode" {
++				continue
++			}
++			p, err := read()
++			if err != nil {
++				return serviceProblem(err)
++			}
++			if p.IgnoresEstimates() && string(v.Value) != `"never"` {
++				if len(v.StoredValue) == 0 {
++					v.StoredValue = v.Value
++				}
++				v.RequestedValue = v.Value
++				v.Value = JSONValue(`"never"`)
++				v.Constrained = true
++				v.ConstraintKind = "allowlist"
++				v.PermittedValues = []JSONValue{v.Value}
++			}
++		}
++		return nil
++	}
++}
+diff --git a/internal/apiv2/admin_playback_policy_test.go b/internal/apiv2/admin_playback_policy_test.go
+index ca15803768e3d92bdfaf4cbdcde717e3f0611354..41b0105ddec38c135443136597ad925aee68ffca 100644
+--- a/internal/apiv2/admin_playback_policy_test.go
++++ b/internal/apiv2/admin_playback_policy_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"net/http"
+ 	"strings"
++	"sync"
+ 	"testing"
+ 
+ 	"github.com/Silo-Server/silo-server/internal/playback"
+@@ -62,3 +63,54 @@ func TestAdminPlaybackPolicy(t *testing.T) {
+ 		t.Fatalf("read %d %s", res.Code, res.Body.String())
+ 	}
+ }
++
++func (f *policyFixture) ViewerPlaybackPolicy(context.Context, string) (playback.AdminPolicy, error) {
++	return playback.AdminPolicy{PolicyRule: f.layer.Rule}, nil
++}
++
++func TestPlaybackPolicySetting(t *testing.T) {
++	svc := &policyFixture{}
++	deps, _, _, _ := adminHouseholdDeps()
++	deps.Playback = svc
++	reg := Registry{deps: deps}
++	for _, mode := range []string{"automatic", "advisory", "disabled"} {
++		svc.layer.Rule.Network = mode
++		items := []EffectiveSettingValue{{Key: "playback.buffering_quality_mode", Value: JSONValue(`"auto"`)}}
++		if p := reg.playbackSetting(t.Context(), "")(items); p != nil {
++			t.Fatal(p)
++		}
++		got := items[0]
++		if mode == "automatic" {
++			if got.Constrained || string(got.Value) != `"auto"` {
++				t.Fatal(got)
++			}
++		} else if !got.Constrained || string(got.Value) != `"never"` || string(got.StoredValue) != `"auto"` {
++			t.Fatal(got)
++		}
++	}
++}
++
++// Even when automatic probes are disabled, all four reads in a viewer's
++// manual test must keep the same group and their individual byte bounds.
++func TestPlaybackPolicyManualProbeGroup(t *testing.T) {
++	for _, mode := range []string{"automatic", "advisory", "disabled"} {
++		t.Run(mode, func(t *testing.T) {
++			deps := parityDeps(false)
++			deps.Playback = &policyFixture{layer: playback.PolicyLayer{Rule: playback.PolicyRule{Network: mode}}}
++			handler := NewHandler(deps)
++			const group = "69f30349-92c7-4d52-ae5d-b117f38cd603"
++			var wg sync.WaitGroup
++			for range 4 {
++				wg.Go(func() {
++					headers := bearer(memberToken)
++					headers["Silo-Probe-Group"] = group
++					got := do(t, handler, http.MethodGet, Prefix+"/playback/bandwidth-probe?size=100", "", headers)
++					if got.Code != http.StatusOK || got.Body.Len() != 100 || got.Header().Get("Silo-Probe-Group") != group {
++						t.Errorf("group response: %d, %d bytes", got.Code, got.Body.Len())
++					}
++				})
++			}
++			wg.Wait()
++		})
++	}
++}
+diff --git a/internal/apiv2/settings.go b/internal/apiv2/settings.go
+index 5e4af3c3e9eebb7eddd9aa3e7553bd2c13e09272..813b914127e5dffc8ca6036bd79e83bf9368274f 100644
+--- a/internal/apiv2/settings.go
++++ b/internal/apiv2/settings.go
+@@ -1204,6 +1204,11 @@ func (reg *Registry) listEffectiveSettings(ctx context.Context, in *EffectiveSet
+ 	if p != nil {
+ 		return nil, p
+ 	}
++	if in.DeviceID == "" && in.ProfileID == "" {
++		if p := reg.playbackSetting(ctx, in.DeviceHeader)(items); p != nil {
++			return nil, p
++		}
++	}
+ 	return &EffectiveSettingCollectionOutput{Body: EffectiveSettingCollection{
+ 		Collection: NewCollection(items), Revision: reg.deps.SettingValues.ContractRevision(),
+ 	}}, nil
+@@ -1219,12 +1224,16 @@ func (reg *Registry) resolveEffectiveSettings(ctx context.Context, in *Effective
+ 	if err != nil {
+ 		return nil, settingValueProblem(err, map[string]string{fieldKeys: locationBodyKeys})
+ 	}
++	project := reg.playbackSetting(ctx, in.DeviceHeader)
+ 	items := make([]EffectiveSettingContext, 0, len(views))
+ 	for _, v := range views {
+ 		settings, p := effectiveSettingValuesOf(v.Settings)
+ 		if p != nil {
+ 			return nil, p
+ 		}
++		if p := project(settings); p != nil {
++			return nil, p
++		}
+ 		items = append(items, EffectiveSettingContext{ContextID: v.ContextID, Settings: settings})
+ 	}
+ 	return &EffectiveSettingContextCollectionOutput{Body: EffectiveSettingContextCollection{
+diff --git a/internal/playback/policy_bandwidth.go b/internal/playback/policy_bandwidth.go
+index 7e279e904ccf4279cd6c4e9eeb4a176f6066d1ff..8bbaf2d1aaff1b128663897a5d1f4e00067efef4 100644
+--- a/internal/playback/policy_bandwidth.go
++++ b/internal/playback/policy_bandwidth.go
+@@ -1,3 +1,3 @@
+ package playback
+ 
+-const HasBandwidthPolicy = false
++const HasBandwidthPolicy = true
+diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
+index d194dedfc7c15a5bd5404e07e4768e3751d6fed5..76aee4b029c183e4f76e15fe6d6982a17fa0643e 100644
+--- a/scripts/ci/db-contracts.txt
++++ b/scripts/ci/db-contracts.txt
+@@ -2548,3 +2548,4 @@
+ ./internal/playback/planstore TestPlaybackPolicyDB
+ ./internal/api/handlers TestPlaybackPolicyIdentityDB
+ ./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
++./internal/api/handlers TestPlaybackPolicyObservationsDB
