@@ -209,3 +209,13 @@ EXPOSE 8080 8096 13378 8094/udp
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20m --retries=3 \
     CMD curl -f http://localhost:${PORT:-8080}/api/v1/health || exit 1
 ENTRYPOINT ["silo"]
+
+# Keep the corresponding source manifest and downstream notices with the image.
+FROM runtime AS krickrox_release
+COPY LICENSE /usr/share/doc/krickrox/LICENSE
+COPY krickrox/release/playback-source.json /usr/share/doc/krickrox/playback-source.json
+COPY web/public/NOTICE /usr/share/doc/krickrox/NOTICE
+COPY web/public/krickrox-source.html /usr/share/doc/krickrox/krickrox-source.html
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/krickrox/THIRD_PARTY_NOTICES
+COPY TRADEMARK.md /usr/share/doc/krickrox/TRADEMARK
+COPY branding/NOTICE.md /usr/share/doc/krickrox/ARTWORK

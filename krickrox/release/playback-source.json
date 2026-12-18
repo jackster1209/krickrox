@@ -1,0 +1,22 @@
+{
+  "archive_sha256": "1d1d05f3340a0019684ac4f4aa2e3271ba25dd1a25b219b9b4c130f6fdd11941",
+  "base": "dbc00c2859d7358066e54ca869cf52622045946f",
+  "commit": "37c7e3802aa2ba6a63615718a716a86b8ac90282",
+  "patches": [
+    {
+      "name": "010-policy-core.patch",
+      "sha256": "dbf310b0fee3f1b056029b836c58c630858a00c4d859bdc21bedfde8697b161a"
+    },
+    {
+      "name": "020-hevc-copy.patch",
+      "sha256": "2cc3378720163f0a1d6295d805753b96eaeab35a49097a26c4729c6d6eb41757"
+    },
+    {
+      "name": "030-bandwidth.patch",
+      "sha256": "37200851a5b031ba19d0752f3f02db655454f2d172becf522c2be9f972d2f98c"
+    }
+  ],
+  "profile": "full",
+  "tree": "eed898e633035eb53e1387f9cdca8f2ca1c89513",
+  "upstream": "c010f9d0b48cd1f3ddeed5a87b2025028640d1c1"
+}
