@@ -1,0 +1,119 @@
+name: Publish validated KrickRox AMD64 image
+on:
+  push:
+    branches: [release-build/krickrox-dbc00c2859d7-amd64]
+permissions: {}
+concurrency:
+  group: krickrox-public-image-publication
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository == 'jackster1209/krickrox' && github.ref == 'refs/heads/release-build/krickrox-dbc00c2859d7-amd64'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/jackster1209/krickrox
+      VERSION: 49c48ca8800e-amd64
+      SOURCE_REF: refs/heads/source/dbc00c2859d7-amd64-v1
+      MAIN_REVISION: dbc00c2859d7358066e54ca869cf52622045946f
+      RELEASE_SOURCE: 49c48ca8800e09801b4b9921aa8551bfb5d70b42
+      RELEASE_TREE: efc77e1269dadd23438bdf61ca0803b5bfa2d253
+    steps:
+      - name: Require independent preflight and public corresponding source checks
+        shell: bash
+        env:
+          VERIFY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          check_run() {
+            local run="$1" expected="$2" response status i
+            for i in $(seq 1 60); do
+              response="$(curl --retry 3 -fsS -H "Authorization: Bearer $VERIFY_TOKEN" \
+                "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/runs/$run")"
+              jq -e --arg sha "$expected" '.head_sha == $sha and .event == "push"' <<< "$response" >/dev/null
+              status="$(jq -r .status <<< "$response")"
+              if [[ "$status" == completed ]]; then
+                jq -e '.conclusion == "success"' <<< "$response" >/dev/null \
+                  || { echo "::error::Gate run $run did not pass."; return 1; }
+                echo "Gate run $run passed."
+                return 0
+              fi
+              sleep 20
+            done
+            echo "::error::Timed out waiting for gate run $run."; return 1
+          }
+          check_run 50366567722 945ce9742ba97b11a3561da54da2e5fc21e7d4ad
+          check_run 50368404823 3bd1c1f9321188cb67f8c1e012e5d324bde60efa
+          remote=https://github.com/jackster1209/krickrox.git
+          test "$(git ls-remote "$remote" "$SOURCE_REF" | cut -f1)" = "$RELEASE_SOURCE"
+          test "$(git ls-remote "$remote" refs/heads/main | cut -f1)" = "$MAIN_REVISION"
+
+      - name: Rebuild the exact verified source and recheck its image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          git init -q "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          git fetch --no-tags --depth=1 https://github.com/jackster1209/krickrox.git "$SOURCE_REF"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$RELEASE_TREE"
+          sh krickrox/release/build-amd64.sh "$IMAGE:$VERSION" "$RELEASE_SOURCE"
+          test "$(docker image inspect "$IMAGE:$VERSION" --format '{{.Os}}/{{.Architecture}}')" = linux/amd64
+          sh krickrox/release/smoke-amd64.sh "$IMAGE:$VERSION"
+
+      - name: Publish both public tags and verify the same digest anonymously
+        shell: bash
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remote=https://github.com/jackster1209/krickrox.git
+          test "$(git ls-remote "$remote" "$SOURCE_REF" | cut -f1)" = "$RELEASE_SOURCE"
+          test "$(git ls-remote "$remote" refs/heads/main | cut -f1)" = "$MAIN_REVISION"
+
+          export DOCKER_CONFIG="$(mktemp -d)"
+          anon="$(mktemp -d)"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG" "$anon"' EXIT
+          for tag in "$VERSION" latest; do
+            if DOCKER_CONFIG="$anon" docker manifest inspect "$IMAGE:$tag" >/dev/null 2>&1; then
+              echo "::error::Found an existing public tag: $IMAGE:$tag. Refusing to overwrite it."
+              exit 1
+            fi
+          done
+
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_REPOSITORY_OWNER" --password-stdin
+          for tag in "$VERSION" latest; do
+            if docker manifest inspect "$IMAGE:$tag" >/dev/null 2>&1; then
+              echo "::error::Found an existing registry tag: $IMAGE:$tag. Refusing to overwrite it."
+              exit 1
+            fi
+          done
+          push_digest() {
+            local tag="$1" logfile="$RUNNER_TEMP/push-$1.log"
+            docker push "$IMAGE:$tag" | tee "$logfile" >&2
+            grep -oE 'digest: sha256:[[:xdigit:]]{64}' "$logfile" | tail -1 | cut -d' ' -f2
+          }
+          public_digest() {
+            local tag="$1" token
+            token="$(curl --retry 3 -fsS --get --data-urlencode 'service=ghcr.io' \
+              --data-urlencode "scope=repository:${IMAGE#ghcr.io/}:pull" https://ghcr.io/token | jq -er '.token // .access_token')"
+            echo "::add-mask::$token" >&2
+            curl --retry 3 -fsS -D - -o /dev/null -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+              "https://ghcr.io/v2/${IMAGE#ghcr.io/}/manifests/$tag" \
+              | tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { print $2 }'
+          }
+          digest="$(push_digest "$VERSION")"
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          test "$(public_digest "$VERSION")" = "$digest"
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          test "$(push_digest latest)" = "$digest"
+          test "$(public_digest latest)" = "$digest"
+          DOCKER_CONFIG="$anon" docker pull "$IMAGE@$digest"
+          printf 'Public AMD64: `%s:latest` and `%s:%s` resolve to `%s`. Source: `%s`.\n' "$IMAGE" "$IMAGE" "$VERSION" "$digest" "$RELEASE_SOURCE" >> "$GITHUB_STEP_SUMMARY"
