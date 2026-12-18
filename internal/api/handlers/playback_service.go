@@ -212,7 +212,11 @@ func (h *PlaybackHandler) PlaybackCapabilities(ctx context.Context, userID int, 
 	if settings.TranscodeEnabled {
 		view.Deliveries = append(view.Deliveries, playback.DeliveryTranscodeHLSV3)
 	}
-	view.BandwidthProbeAutomatic = !settings.AutomaticBandwidthProbeOff
+	policy, err := h.ViewerPlaybackPolicy(ctx, "")
+	if err != nil {
+		return view, err
+	}
+	view.BandwidthProbeAutomatic = !settings.AutomaticBandwidthProbeOff && policy.Network != "disabled"
 	view.BandwidthProbeMaxAgeSeconds = int(settings.BandwidthProbeMaxAge() / time.Second)
 	view.BandwidthProbeTargetKbps = h.bandwidthProbeTargetKbps(ctx)
 	capability, _ := json.Marshal(view) // This view contains only JSON-safe scalar values.

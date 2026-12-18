@@ -36,6 +36,10 @@ const maxJSONDepth = 64
 
 var errJSONTooDeep = fmt.Errorf("JSON nests deeper than %d levels", maxJSONDepth)
 
+// RejectDuplicateKeys checks for ambiguous keys before decoding structured
+// settings in the admin API. The caller still validates syntax and schema.
+func RejectDuplicateKeys(raw []byte) error { return rejectDuplicateKeys(raw) }
+
 // rejectDuplicateKeys reports an error if any object in the document repeats a
 // property name.
 //

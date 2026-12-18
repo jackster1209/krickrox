@@ -102,8 +102,8 @@ func (s *Postgres) SaveAttempt(ctx context.Context, record playback.AttemptRecor
 			requested_media_file_id, effective_media_file_id,
 			current_plan_id, current_replan_request_id, current_plan, frozen_recipe,
 			normalized_request, start_response, request_digest, expires_at, server_bitrate_cap_kbps,
-			desired_tracks, login_session_id, plan_attribution, party_preparation_revision
-		) VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19::bigint, 0))
+			desired_tracks, login_session_id, plan_attribution, party_preparation_revision, policy_decision
+		) VALUES ($1, NULLIF($2, '')::uuid, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NULLIF($19::bigint, 0), $20)
 		ON CONFLICT DO NOTHING`
 	// Fast path: brand-new attempt/session UUIDs have no conflict, so a single
 	// autocommit INSERT avoids three extra BEGIN/DELETE/COMMIT round trips.
@@ -112,7 +112,7 @@ func (s *Postgres) SaveAttempt(ctx context.Context, record playback.AttemptRecor
 		record.RequestedMediaFileID, record.EffectiveMediaFileID,
 		record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON,
 		requestJSON, responseJSON, record.RequestDigest, record.ExpiresAt, record.ServerBitrateCapKbps,
-		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision)
+		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision, record.PolicyDecision)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func (s *Postgres) SaveAttempt(ctx context.Context, record playback.AttemptRecor
 		record.RequestedMediaFileID, record.EffectiveMediaFileID,
 		record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON,
 		requestJSON, responseJSON, record.RequestDigest, record.ExpiresAt, record.ServerBitrateCapKbps,
-		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision)
+		desiredJSON, record.LoginSessionID, attributionJSON, record.PartyPreparationRevision, record.PolicyDecision)
 	if err != nil {
 		return err
 	}
@@ -286,7 +286,7 @@ func (s *Postgres) getAttempt(ctx context.Context, predicate string, value any) 
 		       current_plan_id, current_replan_request_id, current_plan, frozen_recipe,
 		       normalized_request, start_response, request_digest, expires_at, server_bitrate_cap_kbps,
 		       last_sequence, last_sample, stopped_at, COALESCE(stop_receipt->>'stop_id', ''), updated_at,
-		       desired_tracks, created_at, login_session_id, plan_attribution, COALESCE(party_preparation_revision, 0)
+		       desired_tracks, created_at, login_session_id, plan_attribution, COALESCE(party_preparation_revision, 0),policy_decision
 		FROM playback_v3_attempts
 		WHERE `+predicate+` AND expires_at > NOW()`, value).Scan(
 		&record.PlaybackAttemptID, &record.SessionID, &record.UserID, &record.ProfileID,
@@ -294,7 +294,7 @@ func (s *Postgres) getAttempt(ctx context.Context, predicate string, value any) 
 		&record.CurrentPlanID, &record.CurrentReplanRequestID, &planJSON, &recipeJSON,
 		&requestJSON, &responseJSON, &record.RequestDigest, &record.ExpiresAt, &record.ServerBitrateCapKbps,
 		&record.LastSequence, &sampleJSON, &record.StoppedAt, &record.StopID, &record.LastSampleAt,
-		&desiredJSON, &record.CreatedAt, &record.LoginSessionID, &attributionJSON, &record.PartyPreparationRevision,
+		&desiredJSON, &record.CreatedAt, &record.LoginSessionID, &attributionJSON, &record.PartyPreparationRevision, &record.PolicyDecision,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, playback.ErrSessionNotFound
@@ -467,9 +467,9 @@ func (s *Postgres) CompleteReplan(ctx context.Context, sessionID, requestID, lea
 			effective_media_file_id = $2, current_plan_id = $3,
 			current_replan_request_id = $4, current_plan = $5, frozen_recipe = $6,
 			normalized_request = $7, start_response = $8, expires_at = $9, desired_tracks = $11,
-			plan_attribution = $12, updated_at = NOW()
+			plan_attribution = $12, policy_decision = $13, updated_at = NOW()
 		WHERE session_id = $1::uuid AND current_replan_request_id = $10 AND stopped_at IS NULL`,
-		sessionID, record.EffectiveMediaFileID, record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON, requestJSON, startResponseJSON, record.ExpiresAt, baseReplanRequestID, desiredJSON, attributionJSON)
+		sessionID, record.EffectiveMediaFileID, record.CurrentPlanID, record.CurrentReplanRequestID, planJSON, recipeJSON, requestJSON, startResponseJSON, record.ExpiresAt, baseReplanRequestID, desiredJSON, attributionJSON, record.PolicyDecision)
 	if err != nil {
 		return err
 	}

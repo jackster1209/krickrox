@@ -1204,6 +1204,11 @@ func (reg *Registry) listEffectiveSettings(ctx context.Context, in *EffectiveSet
 	if p != nil {
 		return nil, p
 	}
+	if in.DeviceID == "" && in.ProfileID == "" {
+		if p := reg.playbackSetting(ctx, in.DeviceHeader)(items); p != nil {
+			return nil, p
+		}
+	}
 	return &EffectiveSettingCollectionOutput{Body: EffectiveSettingCollection{
 		Collection: NewCollection(items), Revision: reg.deps.SettingValues.ContractRevision(),
 	}}, nil
@@ -1219,10 +1224,14 @@ func (reg *Registry) resolveEffectiveSettings(ctx context.Context, in *Effective
 	if err != nil {
 		return nil, settingValueProblem(err, map[string]string{fieldKeys: locationBodyKeys})
 	}
+	project := reg.playbackSetting(ctx, in.DeviceHeader)
 	items := make([]EffectiveSettingContext, 0, len(views))
 	for _, v := range views {
 		settings, p := effectiveSettingValuesOf(v.Settings)
 		if p != nil {
+			return nil, p
+		}
+		if p := project(settings); p != nil {
 			return nil, p
 		}
 		items = append(items, EffectiveSettingContext{ContextID: v.ContextID, Settings: settings})

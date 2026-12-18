@@ -2545,3 +2545,9 @@
 ./internal/userstore/pgstore TestPartyHistoryAndProfileRemovalDB
 ./internal/watchtogether TestPartyHistoryRemovalOrdersPendingCheckpointPG
 ./internal/watchtogether TestPendingSQLiteRemovalCannotResurfacePG
+
+# Administrator playback policy
+./internal/playback/planstore TestPlaybackPolicyDB
+./internal/api/handlers TestPlaybackPolicyIdentityDB
+./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
+./internal/api/handlers TestPlaybackPolicyObservationsDB
