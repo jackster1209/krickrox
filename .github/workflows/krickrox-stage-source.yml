@@ -1,0 +1,78 @@
+name: KrickRox verified corresponding source (no image publication)
+on:
+  push:
+    branches: [test/krickrox-stage-release-source]
+permissions:
+  contents: read
+jobs:
+  stage-source:
+    permissions:
+      contents: write
+    if: github.repository == 'jackster1209/krickrox' && github.ref == 'refs/heads/test/krickrox-stage-release-source'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    env:
+      MAIN_REVISION: dbc00c2859d7358066e54ca869cf52622045946f
+      PATCHED_COMMIT: 37c7e3802aa2ba6a63615718a716a86b8ac90282
+      PATCHED_TREE: eed898e633035eb53e1387f9cdca8f2ca1c89513
+      RELEASE_SOURCE: 49c48ca8800e09801b4b9921aa8551bfb5d70b42
+      RELEASE_TREE: efc77e1269dadd23438bdf61ca0803b5bfa2d253
+      SOURCE_REF: refs/heads/source/dbc00c2859d7-amd64-v1
+    steps:
+      - name: Reproduce exact release candidate sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          git init -q "$RUNNER_TEMP/wrapper"
+          cd "$RUNNER_TEMP/wrapper"
+          git fetch --no-tags https://github.com/jackster1209/krickrox.git "$MAIN_REVISION" "$GITHUB_SHA"
+          git checkout -q --detach "$MAIN_REVISION"
+          git show "$GITHUB_SHA:preflight/source-offer.patch" > "$RUNNER_TEMP/source-offer.patch"
+          ./krickrox/playback archive --profile full --output "$RUNNER_TEMP/patched"
+          jq -e --arg base "$MAIN_REVISION" --arg commit "$PATCHED_COMMIT" --arg tree "$PATCHED_TREE" \
+            '.base == $base and .commit == $commit and .tree == $tree and .profile == "full" and (.patches | map(.name)) == ["010-policy-core.patch","020-hevc-copy.patch","030-bandwidth.patch"]' "$RUNNER_TEMP/patched/source.json"
+          git checkout -q --detach "$PATCHED_COMMIT"
+          git apply --check --index --whitespace=error-all "$RUNNER_TEMP/source-offer.patch"
+          git apply --index --whitespace=error-all "$RUNNER_TEMP/source-offer.patch"
+          git diff --cached --check
+          cmp krickrox/release/playback-source.json "$RUNNER_TEMP/patched/source.json"
+          test "$(git write-tree)" = "$RELEASE_TREE"
+          export GIT_AUTHOR_DATE="$(git show -s --format=%cI HEAD)"
+          export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
+          export GIT_AUTHOR_NAME="KrickRox build" GIT_COMMITTER_NAME="KrickRox build"
+          export GIT_AUTHOR_EMAIL=build@krickrox.invalid GIT_COMMITTER_EMAIL=build@krickrox.invalid
+          git -c commit.gpgSign=false commit -qm 'Prepare KrickRox AMD64 corresponding source'
+          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE"
+          git archive --format=tar HEAD | sha256sum
+      - name: Create the new public source ref and verify anonymous access
+        shell: bash
+        env:
+          REPO_WRITE_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          remote=https://github.com/jackster1209/krickrox.git
+          cd "$RUNNER_TEMP/wrapper"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SOURCE"
+          existing="$(git ls-remote "$remote" "$SOURCE_REF" | cut -f1)"
+          if [[ -n "$existing" ]]; then
+            test "$existing" = "$RELEASE_SOURCE"
+          else
+            credential="$(printf 'x-access-token:%s' "$REPO_WRITE_TOKEN" | base64 -w0)"
+            echo "::add-mask::$credential"
+            # An empty lease permits creation only; never overwrite a source ref.
+            git -c "http.extraHeader=Authorization: Basic $credential" push \
+              --force-with-lease="$SOURCE_REF:" "$remote" "$RELEASE_SOURCE:$SOURCE_REF"
+          fi
+          test "$(git ls-remote "$remote" "$SOURCE_REF" | cut -f1)" = "$RELEASE_SOURCE"
+          curl --retry 5 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/jackster1209/krickrox/$RELEASE_SOURCE/krickrox/release/playback-source.json" \
+            | cmp - krickrox/release/playback-source.json
+          curl --retry 3 --retry-all-errors -fsSL --max-time 300 \
+            "https://github.com/jackster1209/krickrox/archive/$SOURCE_REF.tar.gz" \
+            -o "$RUNNER_TEMP/corresponding-source.tar.gz"
+          gzip -t "$RUNNER_TEMP/corresponding-source.tar.gz"
+          tar -tzf "$RUNNER_TEMP/corresponding-source.tar.gz" > "$RUNNER_TEMP/corresponding-source-files"
+          grep -E '/krickrox/release/build-amd64.sh$' "$RUNNER_TEMP/corresponding-source-files"
+          grep -E '/web/public/krickrox-source.html$' "$RUNNER_TEMP/corresponding-source-files"
+          printf 'Verified anonymous corresponding source at `%s` (commit `%s`). No image publication.\n' "$SOURCE_REF" "$RELEASE_SOURCE" >> "$GITHUB_STEP_SUMMARY"
