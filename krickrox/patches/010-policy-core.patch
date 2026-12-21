@@ -9,6 +9,7 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  docs/admin-api.md                             |  19 +
  internal/api/handlers/playback.go             |   3 +-
  internal/api/handlers/playback_direct.go      |   1 +
+ .../handlers/playback_direct_rules_test.go    |   9 +
  internal/api/handlers/playback_policy.go      | 118 +++
  internal/api/handlers/playback_policy_test.go |  89 ++
  internal/api/handlers/playback_v3.go          |   9 +
@@ -43,7 +44,7 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  web/src/pages/AdminUserDetail.tsx             |   2 +
  .../pages/admin-insights/LiveActivityTab.tsx  |   2 +
  .../pages/adminDevices/DeviceDetailPanel.tsx  |   2 +
- 38 files changed, 3675 insertions(+), 13 deletions(-)
+ 39 files changed, 3684 insertions(+), 13 deletions(-)
  create mode 100644 internal/api/handlers/playback_policy.go
  create mode 100644 internal/api/handlers/playback_policy_test.go
  create mode 100644 internal/apiv2/admin_playback_policy.go
@@ -959,17 +960,42 @@ index f08f199aef714b1b1a1670c07ab5cd660df48d72..c33fbe034d7e29de4c08260010ef4ff5
  	// no direct state: every request plans as a regular one.
  	DirectState directconn.DirectState
 diff --git a/internal/api/handlers/playback_direct.go b/internal/api/handlers/playback_direct.go
-index 192e3237a6138c255bde2b6563c3b46b816a55e8..6759452e598174eee83582d0b6030d202515c2e4 100644
+index 528767c83ab7f03325cd3965a0779dc5bf82da82..9f90d9063e0966871e81f97a952e9d82d4ba09df 100644
 --- a/internal/api/handlers/playback_direct.go
 +++ b/internal/api/handlers/playback_direct.go
-@@ -377,6 +377,7 @@ func (h *PlaybackHandler) selectMediaHostV3(r *http.Request, mode mediaAuthModeV
- // proxy gone, the whole request runs again with unkeyed set, which plans once
+@@ -498,4 +498,5 @@ func (h *PlaybackHandler) selectMediaHostV3(r *http.Request, mode mediaAuthModeV
  // under no key and commits under the operator's own policy.
  type keyRetryV3 struct {
 +	policy  *playback.AdminPolicy
  	pinned  bool
  	unkeyed bool
- 	// direct is the device's direct state the first run read; the second run
+diff --git a/internal/api/handlers/playback_direct_rules_test.go b/internal/api/handlers/playback_direct_rules_test.go
+index 08f30494cea8d1665d312bd2eec9d8ea2c2f64d7..55f0f1d694862b5825e1cdd21a1ceef026a1bf31 100644
+--- a/internal/api/handlers/playback_direct_rules_test.go
++++ b/internal/api/handlers/playback_direct_rules_test.go
+@@ -238,6 +238,8 @@ func TestKnownDirectOnlyDeviceUnderProxyOnlyIsRefusedFinally(t *testing.T) {
+ func TestDirectStartKeepsTheFallbackWhenTheProxyGoesAfterThePinnedPreview(t *testing.T) {
+ 	state := &directStateV3{enrolled: true, device: directconn.DeviceDirect{Policy: "automatic", APIReady: true, ConnectionKey: "direct:path-1", PathGeneration: 3}}
+ 	f := newDirectStartV3(t, state, 1)
++	reader := &testPolicyReader{policy: playback.AdminPolicy{Revision: 7}}
++	f.handler.PolicyReader = reader
+ 	// Proxy selections 1 and 2 are the two previews; every later one, the
+ 	// commit's included, finds the proxy gone.
+ 	f.planner.proxyLostAfter = 2
+@@ -263,6 +265,13 @@ func TestDirectStartKeepsTheFallbackWhenTheProxyGoesAfterThePinnedPreview(t *tes
+ 		}
+ 		t.Fatalf("start with the proxy gone after the pinned preview: err=%v terminal=%q; want a plan on the API host, as when the proxy goes after the first preview", err, reason)
+ 	}
++	record, err := f.handler.PlanStoreV3.GetAttempt(t.Context(), response.SessionID)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if reader.reads != 1 || record.PolicyDecision.Policy != reader.policy {
++		t.Fatalf("lost proxy: %d policy reads, saved policy %+v, want one read of %+v", reader.reads, record.PolicyDecision.Policy, reader.policy)
++	}
+ 	if got := response.PlaybackPlan.Stream.URL; !strings.HasPrefix(got, "/") {
+ 		t.Fatalf("stream URL origin %q, want the API host's path", urlOriginV3(got))
+ 	}
 diff --git a/internal/api/handlers/playback_policy.go b/internal/api/handlers/playback_policy.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..39bdc8f8d5eabf8b401b67c8b644ed4285001b59
@@ -1458,18 +1484,14 @@ index 8893d32042d37cb760139491932d23ff289e0cf2..911e68306488fd479807294f5b8d9f7b
  	"github.com/Silo-Server/silo-server/internal/profileavatar":         "AvatarCatalog AvatarCategory AvatarPreset",
  	"github.com/Silo-Server/silo-server/internal/requests":              "FeatureStatus RouterOption",
 diff --git a/internal/backup/tables.go b/internal/backup/tables.go
-index 6c38413f347648f96e84226981332e01ad729d90..5137c8500a82189499acebced008cee47b1c3204 100644
+index 0b76bcd2b36f4d39480ae395c13f44041216d01b..56d0c9c1819ea741a0d00ba7757faab9866ecf67 100644
 --- a/internal/backup/tables.go
 +++ b/internal/backup/tables.go
-@@ -54,7 +54,7 @@ const tableIntroFingerprints = "media_intro_fingerprints"
- // restoredDataTables are the server's data: the library, catalog,
- // metadata, accounts and profiles with their data, and configuration.
- var restoredDataTables = strings.Fields(`
--	abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
-+	playback_policy_revisions abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
- 	audiobook_chapter_overrides audiobook_series autoscan_settings autoscan_sources client_diagnostic_reports dashboard_metric_daily
- 	dashboard_node_egress_daily download_artifacts
- 	download_subscriptions downloaded_subtitles downloads ebook_reader_annotations ebook_reader_config
+@@ -73,3 +73,3 @@ var restoredDataTables = strings.Fields(`
+ 	media_root_overrides movie_availability notification_preferences observed_media_locations
+-	overlay_images page_sections people playback_plan_outcomes playback_start_refusals
++	overlay_images page_sections people playback_plan_outcomes playback_policy_revisions playback_start_refusals
+ 	plugin_archives plugin_capabilities plugin_installations
 diff --git a/internal/playback/admin_policy.go b/internal/playback/admin_policy.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..6eb2009bb1f841f264418bd3eb78fe80386c55a0
@@ -2140,23 +2162,26 @@ index 0000000000000000000000000000000000000000..319ca11f8dd548b4f2452c7b4a60b33b
 +ALTER TABLE playback_v3_attempts DROP COLUMN policy_decision;
 +DROP TABLE playback_policy_revisions;
 diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
-index bb72a9ae6670475841601c86498bfe158d0c0cdc..d194dedfc7c15a5bd5404e07e4768e3751d6fed5 100644
+index 191ecaacd8bdfac374a48b0dd487b22e01fb38fc..6d0310dfa7847803a892c742b1dc128b760cb394 100644
 --- a/scripts/ci/db-contracts.txt
 +++ b/scripts/ci/db-contracts.txt
-@@ -2543,3 +2543,8 @@
- ./internal/userstore/pgstore TestPartyHistoryAndProfileRemovalDB
- ./internal/watchtogether TestPartyHistoryRemovalOrdersPendingCheckpointPG
- ./internal/watchtogether TestPendingSQLiteRemovalCannotResurfacePG
-+
+@@ -2628,6 +2628,11 @@
+ ./internal/catalog TestClaimRefreshCandidatesRanksProminenceBeforeIDDB
+ ./internal/api/handlers TestSyntheticSeasonReadsNeedTheSeasonsEpisodesDB
+ 
 +# Administrator playback policy
 +./internal/playback/planstore TestPlaybackPolicyDB
 +./internal/api/handlers TestPlaybackPolicyIdentityDB
 +./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
++
+ # Party state follows profile and history removal under concurrent playback.
+ ./internal/userstore/pgstore TestPartyHistoryAndProfileRemovalDB
+ ./internal/watchtogether TestPartyHistoryRemovalOrdersPendingCheckpointPG
 diff --git a/web/src/api/v2/operations.ts b/web/src/api/v2/operations.ts
-index f98ff8b4282c729e227728cf0def85cff8d2090d..ecae05b4be0f975d2469e70398475d5f5f8ce02e 100644
+index 8051151a27d8b50370930dfd0e8978bf31ce21dd..7f0be88220f2ec33f167e3e8da45e99e8c409ec8 100644
 --- a/web/src/api/v2/operations.ts
 +++ b/web/src/api/v2/operations.ts
-@@ -279,6 +279,8 @@ export const v2Operations = {
+@@ -286,6 +286,8 @@ export const v2Operations = {
    "GET /api/v2/admin/playback-history": "listAdminPlaybackHistory",
    "GET /api/v2/admin/playback-history/capabilities": "getAdminPlaybackHistoryCapabilities",
    "GET /api/v2/admin/playback-history/{session_id}": "getAdminPlaybackHistoryEntry",
@@ -2165,19 +2190,19 @@ index f98ff8b4282c729e227728cf0def85cff8d2090d..ecae05b4be0f975d2469e70398475d5f
    "GET /api/v2/admin/playback-routing/capabilities": "getAdminPlaybackRoutingCapabilities",
    "GET /api/v2/admin/plugins/capabilities": "getAdminPluginCapabilities",
    "GET /api/v2/admin/plugins/catalog": "listAdminPluginCatalog",
-@@ -1138,6 +1140,7 @@ export const v2Operations = {
-   "PUT /api/v2/admin/markers/providers/{provider}": "updateAdminMarkerProvider",
-   "PUT /api/v2/admin/nodes/{id}": "updateAdminNode",
-   "PUT /api/v2/admin/notifications/server-channels/{id}": "updateAdminNotificationServerChannel",
+@@ -1154,6 +1156,7 @@ export const v2Operations = {
 +  "PUT /api/v2/admin/playback-policy": "updateAdminPlaybackPolicy",
    "PUT /api/v2/admin/plugins/catalog-settings": "updateAdminPluginCatalogSettings",
    "PUT /api/v2/admin/plugins/installations/{id}": "updateAdminPluginInstallation",
    "PUT /api/v2/admin/plugins/installations/{id}/auth-binding": "updateAdminPluginAuthBinding",
+   "PUT /api/v2/admin/plugins/installations/{id}/config": "updateAdminPluginInstallationConfig",
+   "PUT /api/v2/admin/plugins/installations/{id}/group-mapping": "updateAdminPluginGroupMapping",
+   "PUT /api/v2/admin/plugins/installations/{id}/task-bindings/{capability_id}":
 diff --git a/web/src/api/v2/schema.ts b/web/src/api/v2/schema.ts
-index 07382a8fc064f70c60d8c435c1edcbf78d57aec0..23d608be0a10696f4e768b9553cf5f05cf438253 100644
+index f5518c099432fb1451bd50f7f991262bb9e595a7..83abf95e5d65082ac07e184173fc1d10a8000c1e 100644
 --- a/web/src/api/v2/schema.ts
 +++ b/web/src/api/v2/schema.ts
-@@ -4361,6 +4361,41 @@ export interface paths {
+@@ -4453,6 +4453,41 @@ export interface paths {
      patch?: never;
      trace?: never;
    };
@@ -2219,7 +2244,7 @@ index 07382a8fc064f70c60d8c435c1edcbf78d57aec0..23d608be0a10696f4e768b9553cf5f05
    "/api/v2/admin/playback-routing/capabilities": {
      parameters: {
        query?: never;
-@@ -26455,6 +26490,21 @@ export interface components {
+@@ -26892,6 +26927,21 @@ export interface components {
        total_chunks: number;
        upload_id: string;
      };
@@ -2241,7 +2266,7 @@ index 07382a8fc064f70c60d8c435c1edcbf78d57aec0..23d608be0a10696f4e768b9553cf5f05
      AdminPolicyActivation: {
        /**
         * @description Opaque identifier
-@@ -40746,6 +40796,58 @@ export interface components {
+@@ -41287,6 +41337,58 @@ export interface components {
         */
        state: "available" | "disabled" | "not_configured" | "unsupported";
      };
@@ -2300,7 +2325,7 @@ index 07382a8fc064f70c60d8c435c1edcbf78d57aec0..23d608be0a10696f4e768b9553cf5f05
      PolicyDefaults: {
        /** @example true */
        audio_transcode_allowed: boolean;
-@@ -40801,6 +40903,29 @@ export interface components {
+@@ -41342,6 +41444,29 @@ export interface components {
        /** @example true */
        transcode_allowed: boolean;
      };
@@ -2330,7 +2355,7 @@ index 07382a8fc064f70c60d8c435c1edcbf78d57aec0..23d608be0a10696f4e768b9553cf5f05
      PollDeviceLoginInputBody: {
        /**
         * @description For a request started with binding: the secret, as base64url without padding, whose SHA-256 is the binding. Required on every poll of a bound request; ignored otherwise
-@@ -85663,6 +85788,367 @@ export interface operations {
+@@ -87877,6 +88002,367 @@ export interface operations {
        };
      };
    };
