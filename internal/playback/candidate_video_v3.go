@@ -97,7 +97,7 @@ func (p *candidatePlannerV3) videoFacts() *PlannerResultV3 {
 			f.quality.BitrateKbps = min(f.quality.BitrateKbps, capKbps)
 		}
 	}
-	videoOK, evidenceInsufficient := videoEligibleV3(source, request)
+	videoOK, evidenceInsufficient := videoCopyEligibleV3(source, request, in.CopyPolicy)
 	if quirk, ok := high10DecodeOverrideV3(source, request); !videoOK && ok {
 		videoOK, f.high10 = true, quirk
 	}

@@ -1,3 +1,4 @@
+import { PlaybackPolicy } from "@/components/admin/PlaybackPolicy";
 import { useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { Search, X } from "lucide-react";
@@ -216,6 +217,7 @@ export default function AdminDevices() {
         }
       />
 
+      <PlaybackPolicy />
       {/* fleet pulse */}
       {!isLoading && devices.length > 0 && (
         <FleetPulse

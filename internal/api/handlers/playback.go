@@ -192,7 +192,8 @@ type transcodeStartResolver func(
 
 // PlaybackHandler handles playback session HTTP endpoints.
 type PlaybackHandler struct {
-	Connections *connectionstore.Store
+	PolicyReader PolicyReader
+	Connections  *connectionstore.Store
 	// DirectState answers one device's direct-connection questions. Nil means
 	// no direct state: every request plans as a regular one.
 	DirectState directconn.DirectState

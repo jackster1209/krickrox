@@ -122,6 +122,13 @@ const h264BaselineProfileV3 = "baseline"
 // An exact decoder's frame rate may trade against its size up to
 // maxTradedFrameRateV3 (see decoderTakesFrameV3).
 func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, bool) {
+	return videoCopyEligibleV3(source, request, AdminPolicy{})
+}
+
+func videoCopyEligibleV3(source SourceDescriptorV3, request StartRequestV3, policy AdminPolicy) (bool, bool) {
+	if !policy.Registered {
+		policy = AdminPolicy{}
+	}
 	if !routeVideoMetadataCompleteV3(source) {
 		return false, false
 	}
@@ -143,7 +150,7 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
 				continue
 			}
 			named = true
-			if videoDecodeTakesSourceV3(capability, source, false, false, false) {
+			if videoDecodeTakesSourceV3(policy.copyDecoder(capability), source, false, false, false, 0) {
 				return true, false
 			}
 		}
@@ -166,7 +173,7 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
 			rateAtMaxSize := request.Capabilities.VideoEvidence == EvidenceExactV3 &&
 				source.FrameRate <= maxTradedFrameRateV3+0.01
 			hevcLevelInFamily := request.Capabilities.VideoEvidence == EvidenceExactV3 && capability.Hardware
-			if videoDecodeTakesSourceV3(capability, source, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily) {
+			if videoDecodeTakesSourceV3(policy.copyDecoder(capability), source, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily, policy.LevelKbps) {
 				return true, false
 			}
 		}
@@ -184,14 +191,14 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
 // source trade frame rate against size as decoderTakesFrameV3 describes;
 // otherwise the entry's rate is absolute. hevcLevelInFamily lets an HEVC
 // level tag exceed the entry's levels as hevcLevelFitsDecoderV3 describes.
-func videoDecodeTakesSourceV3(capability VideoDecodeCapabilityV3, source SourceDescriptorV3, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily bool) bool {
+func videoDecodeTakesSourceV3(capability VideoDecodeCapabilityV3, source SourceDescriptorV3, skipProfileLevel, rateAtMaxSize, hevcLevelInFamily bool, levelKbps int) bool {
 	if !skipProfileLevel {
 		if len(capability.Profiles) > 0 && !videoProfileSupportedV3(source.VideoCodec, source.VideoProfile, capability.Profiles) {
 			return false
 		}
 		if len(capability.Levels) > 0 {
 			levelFits := (source.VideoLevel > 0 && containsAtLeastV3(capability.Levels, source.VideoLevel)) ||
-				(hevcLevelInFamily && hevcLevelFitsDecoderV3(source, slices.Max(capability.Levels)))
+				(hevcLevelInFamily && hevcLevelFitsDecoderV3(source, slices.Max(capability.Levels), levelKbps))
 			if !levelFits {
 				return false
 			}
@@ -241,12 +248,15 @@ var hevcLevelLimitsV3 = map[int]hevcLevelLimitV3{
 // The stored frame rate is an average too, so a variable-rate stream could
 // hide faster stretches: the sample rate is checked at no less than
 // maxTradedFrameRateV3.
-func hevcLevelFitsDecoderV3(source SourceDescriptorV3, decoderLevel int) bool {
+func hevcLevelFitsDecoderV3(source SourceDescriptorV3, decoderLevel, levelKbps int) bool {
 	sourceLimit, sourceKnown := hevcLevelLimitsV3[source.VideoLevel]
 	decoderLimit, decoderKnown := hevcLevelLimitsV3[decoderLevel]
 	if !strings.EqualFold(source.VideoCodec, transcodeCodecHEVC) || !sourceKnown || !decoderKnown ||
 		sourceLimit.maxLumaPs != decoderLimit.maxLumaPs {
 		return false
+	}
+	if levelKbps > 0 {
+		decoderLimit.maxBRKbps = levelKbps
 	}
 	lumaPs := source.Width * source.Height
 	frameRate := max(source.FrameRate, maxTradedFrameRateV3)

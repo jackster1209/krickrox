@@ -238,6 +238,8 @@ func TestKnownDirectOnlyDeviceUnderProxyOnlyIsRefusedFinally(t *testing.T) {
 func TestDirectStartKeepsTheFallbackWhenTheProxyGoesAfterThePinnedPreview(t *testing.T) {
 	state := &directStateV3{enrolled: true, device: directconn.DeviceDirect{Policy: "automatic", APIReady: true, ConnectionKey: "direct:path-1", PathGeneration: 3}}
 	f := newDirectStartV3(t, state, 1)
+	reader := &testPolicyReader{policy: playback.AdminPolicy{Revision: 7}}
+	f.handler.PolicyReader = reader
 	// Proxy selections 1 and 2 are the two previews; every later one, the
 	// commit's included, finds the proxy gone.
 	f.planner.proxyLostAfter = 2
@@ -262,6 +264,13 @@ func TestDirectStartKeepsTheFallbackWhenTheProxyGoesAfterThePinnedPreview(t *tes
 			reason = response.Terminal.Reason
 		}
 		t.Fatalf("start with the proxy gone after the pinned preview: err=%v terminal=%q; want a plan on the API host, as when the proxy goes after the first preview", err, reason)
+	}
+	record, err := f.handler.PlanStoreV3.GetAttempt(t.Context(), response.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reader.reads != 1 || record.PolicyDecision.Policy != reader.policy {
+		t.Fatalf("lost proxy: %d policy reads, saved policy %+v, want one read of %+v", reader.reads, record.PolicyDecision.Policy, reader.policy)
 	}
 	if got := response.PlaybackPlan.Stream.URL; !strings.HasPrefix(got, "/") {
 		t.Fatalf("stream URL origin %q, want the API host's path", urlOriginV3(got))
