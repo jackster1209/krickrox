@@ -1,0 +1,28 @@
+{
+  "archive_sha256": "c6c29706665f86362a8b68a0f43978c7e0168108ae9c901110bd3fd5e207a16f",
+  "base": "94190c21c2c5b569321e5465af33e1d3c49e789a",
+  "commit": "13ace312a177137fd25372b7459249085a4b03ba",
+  "patches": [
+    {
+      "name": "010-policy-core.patch",
+      "sha256": "fdf452edd99590ecfae51dbfa29f82d6db48927e92c4a15b2e57cff0bd2bb037"
+    },
+    {
+      "name": "020-hevc-copy.patch",
+      "sha256": "c79aa2352fa4291b97b2ac819128b396edf2e3c8cd5f0003035255309e743058"
+    },
+    {
+      "name": "030-bandwidth.patch",
+      "sha256": "19cca0e766d9f2523af74c0280d3a01def394b316ebbd03ae2c73266b480262a"
+    }
+  ],
+  "profile": "full",
+  "tree": "9bfb330f456db1430a0024f811dbe04166aa3746",
+  "upstream": "b2053c6489c9c4c9ea8455206b7581ce62ddc664",
+  "fork_revision": "cfaf64b819a78a95bf689f7b27c248938d6750db",
+  "upstream_image": "ghcr.io/silo-server/silo-server",
+  "upstream_image_digest": "sha256:cfc3acb6037c8d1861ad368f6311abb6d5f775be9a315bc243de05057f7c76c4",
+  "upstream_amd64_digest": "sha256:d284c6613043e5554d5aba82fdb9521af72552fa18ace7e4c08ae25b86b1cb82",
+  "source_ref": "refs/heads/source/auto-88553d0dd1008d63548377c9",
+  "bundled_ffmpeg_version": "8.1.3-silo8"
+}

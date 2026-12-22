@@ -792,6 +792,11 @@ export default function Login() {
               })}
             </p>
           )}
+          <p className="text-muted-foreground text-center text-sm">
+            <a href="/krickrox-source.html" className="underline hover:no-underline">
+              KrickRox source code
+            </a>
+          </p>
         </CardContent>
       </Card>
     </main>
