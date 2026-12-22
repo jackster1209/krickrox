@@ -1,3 +1,4 @@
+import { PlaybackPolicy } from "@/components/admin/PlaybackPolicy";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { AlertTriangle, ArrowUpRight } from "lucide-react";
@@ -409,6 +410,7 @@ export function DeviceDetailPanel({
         </div>
       </header>
 
+      <PlaybackPolicy user={userId} device={deviceId} />
       <DeviceConnections device={data} />
 
       {settingsReady ? (

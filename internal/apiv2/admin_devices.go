@@ -120,6 +120,7 @@ func compareDevicePosition(a, b adminDevicePosition) int {
 }
 func registerAdminDevices(reg *Registry) {
 	registerAdminConnectionReset(reg)
+	registerAdminPlaybackPolicy(reg)
 	cursors := NewCursors(reg.deps.CursorSecret)
 	op := func(path, id string) Operation {
 		return Operation{Operation: humaOp("GET", Prefix+"/admin/devices"+path, id, "admin", "Read device registration and settings metadata across account stores."), Class: ClassActingAdmin, ServiceBacked: true}

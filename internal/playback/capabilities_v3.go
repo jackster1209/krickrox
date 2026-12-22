@@ -126,6 +126,13 @@ const h264BaselineProfileV3 = "baseline"
 // An exact decoder's frame rate may trade against its size up to
 // maxTradedFrameRateV3 (see decoderTakesFrameV3).
 func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, bool) {
+	return videoCopyEligibleV3(source, request, AdminPolicy{})
+}
+
+func videoCopyEligibleV3(source SourceDescriptorV3, request StartRequestV3, policy AdminPolicy) (bool, bool) {
+	if policy.Registered {
+		source.copyLevelKbps = policy.LevelKbps
+	}
 	if !routeVideoMetadataCompleteV3(source) {
 		return false, false
 	}
@@ -147,7 +154,7 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
 				continue
 			}
 			named = true
-			if videoDecodeTakesSourceV3(capability, source, false, false, false) {
+			if videoDecodeTakesSourceV3(policy.copyDecoder(capability), source, false, false, false) {
 				return true, false
 			}
 		}
@@ -161,6 +168,7 @@ func videoEligibleV3(source SourceDescriptorV3, request StartRequestV3) (bool, b
 				continue
 			}
 			matchedCodec = true
+			capability = policy.copyDecoder(capability)
 			skipProfileLevel := request.Capabilities.VideoEvidence == EvidencePlatformAttestedV3 && capability.Hardware
 			// Only an exact entry reports a rate measured at its largest size;
 			// a platform-attested entry is a fixed, tested envelope. Android
@@ -262,6 +270,9 @@ func hevcLevelFitsDecoderV3(source SourceDescriptorV3, decoderLevel int) bool {
 		lumaPs = models.HEVCCodedDimension(source.Width) * models.HEVCCodedDimension(source.Height)
 	}
 	frameRate := max(source.FrameRate, maxTradedFrameRateV3)
+	if source.copyLevelKbps > 0 {
+		decoderLimit.maxBRKbps = source.copyLevelKbps
+	}
 	return lumaPs > 0 && lumaPs <= decoderLimit.maxLumaPs &&
 		float64(lumaPs)*frameRate <= float64(decoderLimit.maxLumaSr) &&
 		source.BitrateKbps > 0 && source.BitrateKbps <= decoderLimit.maxBRKbps

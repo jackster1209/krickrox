@@ -2688,6 +2688,12 @@
 ./internal/catalog TestClaimRefreshCandidatesRanksProminenceBeforeIDDB
 ./internal/api/handlers TestSyntheticSeasonReadsNeedTheSeasonsEpisodesDB
 
+# Administrator playback policy
+./internal/playback/planstore TestPlaybackPolicyDB
+./internal/api/handlers TestPlaybackPolicyIdentityDB
+./internal/api/handlers TestPlaybackPolicyObservationsDB
+./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
+
 # Party state follows profile and history removal under concurrent playback.
 ./internal/userstore/pgstore TestPartyHistoryAndProfileRemovalDB
 ./internal/watchtogether TestPartyHistoryRemovalOrdersPendingCheckpointPG

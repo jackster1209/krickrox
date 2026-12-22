@@ -135,6 +135,7 @@ type ProgressStoreV3 interface {
 }
 
 type AttemptRecordV3 struct {
+	PolicyDecision PolicyDecision
 	// PartyPreparationRevision is nonzero only for a Watch Party selection
 	// that is still waiting for its first advancing frame.
 	PartyPreparationRevision int64
