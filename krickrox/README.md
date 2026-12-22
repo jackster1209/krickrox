@@ -71,10 +71,12 @@ again when the module returns. Zero measurements can mean evidence was absent.
 
 * **HEVC** changes original-video eligibility only. For a 40,300 kbps source
   blocked by a 40,000 kbps decoder, test an 80,000 kbps decoder limit on that
-  receiver first. The separate device level bitrate exception only affects the
-  existing exact hardware, same-family level test. No explicit limit removes
-  the reported bitrate bound only. Profile, dimensions, sample rate, frame
-  rate, bit depth, output HDR limits and the other codec tests still apply.
+  receiver first. “No explicit limit” removes only the reported decoder bitrate
+  bound. For a higher level tag, the separate device exception adjusts only
+  the bitrate in Silo’s exact hardware level check. Across picture families,
+  Silo still requires evidence that the coded picture and decoded picture
+  buffer fit. Profile, sample rate, frame rate, dimensions, bit depth and
+  output HDR limits still apply.
   Offline validation and encode targets keep their original checks.
 * **Automatic** retains stock estimate, connection and learned-limit behavior,
   including the Direct lone-sample rule. **Advisory** records observations and
