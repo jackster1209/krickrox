@@ -94,6 +94,8 @@ def execute(tree, options, info):
         run(tree, "go", "test", "-count=1", "./internal/playback/...", "./internal/bandwidthprobe",
             "./internal/api/handlers", "./internal/backup", "-run",
             "Test(PlaybackPolicy|CopyPolicy|PolicyInheritance|ParallelProbe|RecoveryAcrossTheDirectPath|"
+            "DirectStartKeepsTheFallbackWhenTheProxyGoesAfterThePinnedPreview|DirectStartAfterMountRefusal|"
+            "DirectStartRetriesRelayedSubtitleStaging|PrepareTransportV3RemoteToneMapRefusal|"
             "EveryTableIsClassifiedDB|StoreLifecycle|ReadingsDB|.*(ConnectionReading|SeekReplay|"
             "LearnedLimit|AttemptPlanAttribution|CellularCap|SeekAnchor|ServerBitrateCap|PlanningReading))")
         return

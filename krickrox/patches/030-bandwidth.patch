@@ -607,11 +607,11 @@ index 7e279e904ccf4279cd6c4e9eeb4a176f6066d1ff..8bbaf2d1aaff1b128663897a5d1f4e00
 -const HasBandwidthPolicy = false
 +const HasBandwidthPolicy = true
 diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
-index d194dedfc7c15a5bd5404e07e4768e3751d6fed5..76aee4b029c183e4f76e15fe6d6982a17fa0643e 100644
+index 6d0310dfa7847803a892c742b1dc128b760cb394..ae7475781df47fc731e48738431c763cb0fba7d6 100644
 --- a/scripts/ci/db-contracts.txt
 +++ b/scripts/ci/db-contracts.txt
-@@ -2548,3 +2548,4 @@
+@@ -2632,3 +2632,4 @@
  ./internal/playback/planstore TestPlaybackPolicyDB
  ./internal/api/handlers TestPlaybackPolicyIdentityDB
- ./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
 +./internal/api/handlers TestPlaybackPolicyObservationsDB
+ ./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
