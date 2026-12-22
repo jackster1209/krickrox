@@ -29,6 +29,9 @@
 # Media image sweeps resume bounded listings without losing partial prefixes.
 ./internal/blobgc TestCollectorDeletesSingleImagesS3DB
 ./internal/blobgc TestCollectorRetriesSingleObjectAfterPartialDeleteDB
+./internal/blobgc TestCollectorReleasesReferencedRowsBeyondItsLimitDB
+./internal/blobgc TestCollectorPagesPastUnreferencedRowsDB
+./internal/blobgc TestCollectorDeletesWhenReleasingFailsDB
 ./internal/blobgc TestCollectorUsesOneConnectionDB
 ./internal/blobgc TestSweeperUsesOneConnectionDB
 ./internal/blobgc TestSweeperResumesAfterBoundedRunDB
@@ -439,3 +442,7 @@
 # setup writes do not leak into a measured interval.
 ./internal/metadata TestScanCostCounterSeesNestedWritesDB
 ./internal/historyimport TestMappingTargetsInOneRead
+./internal/historyimport TestMatchAllEpisodeReadBudget
+
+# Custom card overlays: hot-path card badge lookup uses a composite index on custom_overlay_items.
+./internal/overlays TestCustomOverlayBadgeLookupUsesCompositeIndexDB
