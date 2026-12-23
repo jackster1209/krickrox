@@ -10,12 +10,10 @@ index 831f07e85..96fbbc37e 100644
 +!TRADEMARK.md
 +!branding/NOTICE.md
 diff --git a/Dockerfile b/Dockerfile
-index e2c16407c..993e7f0ef 100644
+index 83225d271..faa42e2ff 100644
 --- a/Dockerfile
 +++ b/Dockerfile
-@@ -209,3 +209,13 @@ EXPOSE 8080 8096 13378 8094/udp
- HEALTHCHECK --interval=15s --timeout=5s --start-period=20m --retries=3 \
-     CMD curl -f http://localhost:${PORT:-8080}/api/v1/health || exit 1
+@@ -372 +372,11 @@ FROM runtime_deps AS runtime
  ENTRYPOINT ["silo"]
 +
 +# Keep the corresponding source manifest and downstream notices with the image.
