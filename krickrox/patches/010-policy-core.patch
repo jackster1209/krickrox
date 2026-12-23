@@ -4184,14 +4184,12 @@ index c5deff9bdb040a81843d33cb10d68dc12ca1060b..75e262bf996b04e0a8bf19ec3587725b
  import { useMemo, useState } from "react";
  import { useParams, useSearchParams } from "react-router";
  import { Search, X } from "lucide-react";
-@@ -216,6 +217,7 @@ export default function AdminDevices() {
+@@ -216,4 +217,5 @@ export default function AdminDevices() {
          }
        />
  
 +      <PlaybackPolicy />
        {/* fleet pulse */}
-       {!isLoading && devices.length > 0 && (
-         <FleetPulse
 diff --git a/web/src/pages/AdminUserDetail.tsx b/web/src/pages/AdminUserDetail.tsx
 index f66e08b4cbfd7a99b976e23ea6db1aeeaa5a163a..9bb332008c19613ef80b0f335c5b4a6e70ca2b73 100644
 --- a/web/src/pages/AdminUserDetail.tsx
