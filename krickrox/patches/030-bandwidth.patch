@@ -8,17 +8,18 @@ Subject: [PATCH] Separate bandwidth observations from enforcement and preserve
  .../api/handlers/playback_bandwidth_policy.go |  21 +++
  .../playback_bandwidth_policy_test.go         | 139 ++++++++++++++++++
  internal/api/handlers/playback_connection.go  |  37 ++++-
- .../api/handlers/playback_connection_test.go  |  91 ++++++++++++
+ .../playback_connection_policy_test.go        | 105 +++++++++++++
  internal/api/handlers/playback_service.go     |   6 +-
  internal/api/handlers/playback_v3.go          |  15 +-
  internal/apiv2/admin_playback_policy.go       |  38 +++++
  internal/apiv2/admin_playback_policy_test.go  |  52 +++++++
  internal/apiv2/settings.go                    |   9 ++
  internal/playback/policy_bandwidth.go         |   2 +-
- scripts/ci/db-contracts.txt                   |   1 +
- 11 files changed, 405 insertions(+), 6 deletions(-)
+ .../ci/db-contracts/internal/api/handlers.txt |   1 +
+ 11 files changed, 419 insertions(+), 6 deletions(-)
  create mode 100644 internal/api/handlers/playback_bandwidth_policy.go
  create mode 100644 internal/api/handlers/playback_bandwidth_policy_test.go
+ create mode 100644 internal/api/handlers/playback_connection_policy_test.go
 
 diff --git a/internal/api/handlers/playback_bandwidth_policy.go b/internal/api/handlers/playback_bandwidth_policy.go
 new file mode 100644
@@ -49,7 +50,7 @@ index 0000000000000000000000000000000000000000..a283146930256eee4fb1dd080018007a
 +}
 diff --git a/internal/api/handlers/playback_bandwidth_policy_test.go b/internal/api/handlers/playback_bandwidth_policy_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..424a41469b5740ab3f517300d7817ca254fff695
+index 0000000000000000000000000000000000000000..11bc452698391e80a759fe2d88517adb4ea7615f
 --- /dev/null
 +++ b/internal/api/handlers/playback_bandwidth_policy_test.go
 @@ -0,0 +1,139 @@
@@ -129,7 +130,7 @@ index 0000000000000000000000000000000000000000..424a41469b5740ab3f517300d7817ca2
 +
 +func TestPlaybackPolicyPinnedReplan(t *testing.T) {
 +	for _, failure := range []bool{false, true} {
-+		h, source, _, req := cellularMultiVersionFixtureV3(t)
++		h, source, _, req := policyMultiVersionFixture(t)
 +		if playback.HasHEVCPolicy {
 +			req.Capabilities.VideoDecode[0].MaxBitrateKbps = 40000
 +		}
@@ -269,14 +270,26 @@ index 57e68dd84b5e085cfba34f7d80a29aa321b145d3..4a93f51e26ef751838e4f3aca4ed4f79
  	req.BandwidthEstimateKbps = new(limit.Kbps)
  	req.BandwidthEstimateSource = playback.BandwidthEstimateObservedRebufferV3
  	return &playback.BandwidthLimitV3{Kbps: limit.Kbps, Source: playback.BandwidthEstimateObservedRebufferV3, ExpiresAt: limit.ExpiresAt.UTC().Format(time.RFC3339)}, nil
-diff --git a/internal/api/handlers/playback_connection_test.go b/internal/api/handlers/playback_connection_test.go
-index 080170c8ccea3c9c6e03d1486ba98cc1497f55b9..92e0112409a22f751815c8ebc0fe4f301a7fbbfb 100644
---- a/internal/api/handlers/playback_connection_test.go
-+++ b/internal/api/handlers/playback_connection_test.go
-@@ -1198,3 +1198,94 @@ func checkPlanSummaryQueueFull(t *testing.T, reqCtx context.Context, h *Playback
- 		t.Fatalf("summary with a full queue = %+v err=%v, want it written inline", c, err)
- 	}
- }
+diff --git a/internal/api/handlers/playback_connection_policy_test.go b/internal/api/handlers/playback_connection_policy_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0d7647cfbca04823a04a6b407306617a0285e25
+--- /dev/null
++++ b/internal/api/handlers/playback_connection_policy_test.go
+@@ -0,0 +1,105 @@
++package handlers
++
++import (
++	"context"
++	"fmt"
++	"testing"
++	"time"
++
++	apimw "github.com/Silo-Server/silo-server/internal/api/middleware"
++	"github.com/Silo-Server/silo-server/internal/auth"
++	"github.com/Silo-Server/silo-server/internal/clientip"
++	"github.com/Silo-Server/silo-server/internal/playback"
++	"github.com/Silo-Server/silo-server/internal/playback/connectionstore"
++)
 +
 +func TestPlaybackPolicyObservationsDB(t *testing.T) {
 +	pool := connectionTestPool(t)
@@ -291,7 +304,7 @@ index 080170c8ccea3c9c6e03d1486ba98cc1497f55b9..92e0112409a22f751815c8ebc0fe4f30
 +	for _, network := range []string{"advisory", "disabled"} {
 +		for _, kind := range []string{"probe", "sample", "learned", "rebuffer"} {
 +			t.Run(network+"/"+kind, func(t *testing.T) {
-+				h, source, _, req := cellularMultiVersionFixtureV3(t)
++				h, source, _, req := policyMultiVersionFixture(t)
 +				h.PolicyReader = &testPolicyReader{policy: playback.AdminPolicy{PolicyRule: playback.PolicyRule{Network: network}}}
 +				h.Connections = &connectionstore.Store{Pool: pool}
 +				req.ClientFeatures = append(req.ClientFeatures, playback.FeatureBufferingQualityV1)
@@ -606,12 +619,10 @@ index 7e279e904ccf4279cd6c4e9eeb4a176f6066d1ff..8bbaf2d1aaff1b128663897a5d1f4e00
  
 -const HasBandwidthPolicy = false
 +const HasBandwidthPolicy = true
-diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
-index 6d0310dfa7847803a892c742b1dc128b760cb394..ae7475781df47fc731e48738431c763cb0fba7d6 100644
---- a/scripts/ci/db-contracts.txt
-+++ b/scripts/ci/db-contracts.txt
-@@ -2632,3 +2632,4 @@
- ./internal/playback/planstore TestPlaybackPolicyDB
+diff --git a/scripts/ci/db-contracts/internal/api/handlers.txt b/scripts/ci/db-contracts/internal/api/handlers.txt
+index a7aad02711af3cbdf8201ec72374fc47975bf139..d4a91916e8a2670e7ce5b95c101d1f02cc1c6a47 100644
+--- a/scripts/ci/db-contracts/internal/api/handlers.txt
++++ b/scripts/ci/db-contracts/internal/api/handlers.txt
+@@ -1 +1,2 @@
  ./internal/api/handlers TestPlaybackPolicyIdentityDB
 +./internal/api/handlers TestPlaybackPolicyObservationsDB
- ./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB

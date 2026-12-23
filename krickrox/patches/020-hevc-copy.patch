@@ -22,7 +22,7 @@ Subject: [PATCH] Allow bounded registered-device HEVC overrides for original
 
 diff --git a/internal/api/handlers/playback_hevc_policy_test.go b/internal/api/handlers/playback_hevc_policy_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..f9d1e19d32329731c1ffa91b653ba21db7cadde0
+index 0000000000000000000000000000000000000000..32eae3f2a2a0ca4eedda5ca8084125d83cb3ea01
 --- /dev/null
 +++ b/internal/api/handlers/playback_hevc_policy_test.go
 @@ -0,0 +1,84 @@
@@ -58,7 +58,7 @@ index 0000000000000000000000000000000000000000..f9d1e19d32329731c1ffa91b653ba21d
 +			continue
 +		}
 +		t.Run(tc.name, func(t *testing.T) {
-+			h, source, alt, req := cellularMultiVersionFixtureV3(t)
++			h, source, alt, req := policyMultiVersionFixture(t)
 +			source.Bitrate, source.VideoTracks[0].Bitrate, source.VideoTracks[0].Level = tc.rate, tc.rate, tc.level
 +			req.Capabilities.VideoDecode[0].MaxBitrateKbps = 40000
 +			// Pin single-source cases. Otherwise upstream may legitimately
@@ -101,7 +101,7 @@ index 0000000000000000000000000000000000000000..f9d1e19d32329731c1ffa91b653ba21d
 +}
 +
 +func TestPlaybackPolicyRetainsHDRRefusal(t *testing.T) {
-+	h, _, _, req := cellularMultiVersionFixtureV3(t)
++	h, _, _, req := policyMultiVersionFixture(t)
 +	h.PolicyReader = &testPolicyReader{policy: playback.AdminPolicy{PolicyRule: playback.PolicyRule{Network: "advisory"}}}
 +	req.QualityPreference = "480p"
 +	req.AllowAlternateVersions = new(false)
