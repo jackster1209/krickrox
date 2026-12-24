@@ -1245,6 +1245,10 @@ export default function AppSidebar({ onNavigate, collapsed = false, swap }: AppS
                 {t("web.shell.sidebar.settings")}
               </DropdownMenuItem>
 
+              <DropdownMenuItem asChild className="gap-2.5 rounded-lg px-2.5 py-2 text-[0.8125rem]">
+                <a href="/krickrox-source.html">KrickRox source code</a>
+              </DropdownMenuItem>
+
               <DropdownMenuSeparator />
 
               <div className="flex flex-col gap-1 pt-0.5">

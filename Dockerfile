@@ -372,3 +372,13 @@ COPY --link --from=silo_dist /silo /usr/local/bin/silo
 # Not run here: a Mac copies it out to run a transcode node with VideoToolbox.
 COPY --link --chmod=0755 --from=node_darwin_dist /silo-darwin-arm64 /usr/share/silo/nodes/silo-darwin-arm64
 ENTRYPOINT ["silo"]
+
+# Keep the corresponding source manifest and downstream notices with the image.
+FROM runtime AS krickrox_release
+COPY LICENSE /usr/share/doc/krickrox/LICENSE
+COPY krickrox/release/playback-source.json /usr/share/doc/krickrox/playback-source.json
+COPY web/public/NOTICE /usr/share/doc/krickrox/NOTICE
+COPY web/public/krickrox-source.html /usr/share/doc/krickrox/krickrox-source.html
+COPY THIRD_PARTY_NOTICES.md /usr/share/doc/krickrox/THIRD_PARTY_NOTICES
+COPY TRADEMARK.md /usr/share/doc/krickrox/TRADEMARK
+COPY branding/NOTICE.md /usr/share/doc/krickrox/ARTWORK
