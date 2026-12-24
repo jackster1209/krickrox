@@ -1,0 +1,2 @@
+./internal/playback/planstore TestPlaybackPolicyDB
+./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB

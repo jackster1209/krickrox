@@ -175728,5 +175728,311 @@
       "type": 0,
       "value": "\u200F\u202Ethe host\u202C"
     }
+  ],
+  "web.admin.playbackPolicy.unavailable": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo playback options are installed.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.title": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPlayback policy\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.global": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAll accounts\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.account": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAccount\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.device": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDevice\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.upstream": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EServer default\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.network": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic bandwidth estimates\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.hevc": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHEVC decoder bitrate for original video\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.level": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAllow higher HEVC level tags up to a custom bitrate\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.decoderRate": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDecoder limit (kbps)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.levelRate": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHigher-level limit (kbps)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.warning": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EChanges apply on the next playback attempt. Ignoring estimates can cause buffering. Higher decoder limits can cause playback failures. Test on one signed-in device first.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.scopeHint": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EViewer choices and access limits still apply. Decoder changes require a registered login. 1 Mbps equals 1,000 kbps.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.automatic": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.advisory": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAdvisory (keep learning)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.disabled": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDisabled (stop learning)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.reported": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReported\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.override": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ECustom\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.unlimited": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo explicit limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.inherit": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInherit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.inherited": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInherited\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.effective": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEffective\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.save": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESave policy\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.reset": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReset to inherited values\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.error": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnable to save. Check the values and device login, then reload to check for changes.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.load": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy unavailable\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.reload": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReload\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.saved": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESaved for the next playback attempt\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.range": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEnter a whole number from 100 to 1,000,000 kbps.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.registration": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESign in again on this device before adding an override. You can still clear the stored rule.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.revision": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERevision\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.raw": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EClient estimate / observed throughput\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.stored": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EProbe / playback sample\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.learned": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELearned limit / expiry\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.budget": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEffective estimate / automatic budget\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.caps": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EViewer / server caps\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.quality": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EViewer quality\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.files": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERequested / selected file\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.source": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EVideo codec / kbps / level\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.decoder": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReported / effective HEVC limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.levelBounds": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDecoder level / reported / effective limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.hdr": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHDR10 output limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.route": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDelivery / reason\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.copy": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOriginal video copied\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.encode": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EVideo encoded\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.adaptation": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAdaptation reasons\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.operation": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOperation / failure\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.ignored": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic estimates ignored for planning\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.unknown": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EA dash indicates missing evidence or no bound. Rates are in kbps.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.unregistered": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnregistered\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.evidence": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDecoder evidence\u202C"
+    }
   ]
 }

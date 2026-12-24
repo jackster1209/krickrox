@@ -167640,5 +167640,311 @@
       "type": 0,
       "value": "the host"
     }
+  ],
+  "web.admin.playbackPolicy.unavailable": [
+    {
+      "type": 0,
+      "value": "No playback options are installed."
+    }
+  ],
+  "web.admin.playbackPolicy.title": [
+    {
+      "type": 0,
+      "value": "Playback policy"
+    }
+  ],
+  "web.admin.playbackPolicy.global": [
+    {
+      "type": 0,
+      "value": "All accounts"
+    }
+  ],
+  "web.admin.playbackPolicy.account": [
+    {
+      "type": 0,
+      "value": "Account"
+    }
+  ],
+  "web.admin.playbackPolicy.device": [
+    {
+      "type": 0,
+      "value": "Device"
+    }
+  ],
+  "web.admin.playbackPolicy.upstream": [
+    {
+      "type": 0,
+      "value": "Server default"
+    }
+  ],
+  "web.admin.playbackPolicy.network": [
+    {
+      "type": 0,
+      "value": "Automatic bandwidth estimates"
+    }
+  ],
+  "web.admin.playbackPolicy.hevc": [
+    {
+      "type": 0,
+      "value": "HEVC decoder bitrate for original video"
+    }
+  ],
+  "web.admin.playbackPolicy.level": [
+    {
+      "type": 0,
+      "value": "Allow higher HEVC level tags up to a custom bitrate"
+    }
+  ],
+  "web.admin.playbackPolicy.decoderRate": [
+    {
+      "type": 0,
+      "value": "Decoder limit (kbps)"
+    }
+  ],
+  "web.admin.playbackPolicy.levelRate": [
+    {
+      "type": 0,
+      "value": "Higher-level limit (kbps)"
+    }
+  ],
+  "web.admin.playbackPolicy.warning": [
+    {
+      "type": 0,
+      "value": "Changes apply on the next playback attempt. Ignoring estimates can cause buffering. Higher decoder limits can cause playback failures. Test on one signed-in device first."
+    }
+  ],
+  "web.admin.playbackPolicy.scopeHint": [
+    {
+      "type": 0,
+      "value": "Viewer choices and access limits still apply. Decoder changes require a registered login. 1 Mbps equals 1,000 kbps."
+    }
+  ],
+  "web.admin.playbackPolicy.automatic": [
+    {
+      "type": 0,
+      "value": "Automatic"
+    }
+  ],
+  "web.admin.playbackPolicy.advisory": [
+    {
+      "type": 0,
+      "value": "Advisory (keep learning)"
+    }
+  ],
+  "web.admin.playbackPolicy.disabled": [
+    {
+      "type": 0,
+      "value": "Disabled (stop learning)"
+    }
+  ],
+  "web.admin.playbackPolicy.reported": [
+    {
+      "type": 0,
+      "value": "Reported"
+    }
+  ],
+  "web.admin.playbackPolicy.override": [
+    {
+      "type": 0,
+      "value": "Custom"
+    }
+  ],
+  "web.admin.playbackPolicy.unlimited": [
+    {
+      "type": 0,
+      "value": "No explicit limit"
+    }
+  ],
+  "web.admin.playbackPolicy.inherit": [
+    {
+      "type": 0,
+      "value": "Inherit"
+    }
+  ],
+  "web.admin.playbackPolicy.inherited": [
+    {
+      "type": 0,
+      "value": "Inherited"
+    }
+  ],
+  "web.admin.playbackPolicy.effective": [
+    {
+      "type": 0,
+      "value": "Effective"
+    }
+  ],
+  "web.admin.playbackPolicy.save": [
+    {
+      "type": 0,
+      "value": "Save policy"
+    }
+  ],
+  "web.admin.playbackPolicy.reset": [
+    {
+      "type": 0,
+      "value": "Reset to inherited values"
+    }
+  ],
+  "web.admin.playbackPolicy.error": [
+    {
+      "type": 0,
+      "value": "Unable to save. Check the values and device login, then reload to check for changes."
+    }
+  ],
+  "web.admin.playbackPolicy.load": [
+    {
+      "type": 0,
+      "value": "Policy unavailable"
+    }
+  ],
+  "web.admin.playbackPolicy.reload": [
+    {
+      "type": 0,
+      "value": "Reload"
+    }
+  ],
+  "web.admin.playbackPolicy.saved": [
+    {
+      "type": 0,
+      "value": "Saved for the next playback attempt"
+    }
+  ],
+  "web.admin.playbackPolicy.range": [
+    {
+      "type": 0,
+      "value": "Enter a whole number from 100 to 1,000,000 kbps."
+    }
+  ],
+  "web.admin.playbackPolicy.registration": [
+    {
+      "type": 0,
+      "value": "Sign in again on this device before adding an override. You can still clear the stored rule."
+    }
+  ],
+  "web.admin.playbackPolicy.revision": [
+    {
+      "type": 0,
+      "value": "Revision"
+    }
+  ],
+  "web.admin.playbackPolicy.raw": [
+    {
+      "type": 0,
+      "value": "Client estimate / observed throughput"
+    }
+  ],
+  "web.admin.playbackPolicy.stored": [
+    {
+      "type": 0,
+      "value": "Probe / playback sample"
+    }
+  ],
+  "web.admin.playbackPolicy.learned": [
+    {
+      "type": 0,
+      "value": "Learned limit / expiry"
+    }
+  ],
+  "web.admin.playbackPolicy.budget": [
+    {
+      "type": 0,
+      "value": "Effective estimate / automatic budget"
+    }
+  ],
+  "web.admin.playbackPolicy.caps": [
+    {
+      "type": 0,
+      "value": "Viewer / server caps"
+    }
+  ],
+  "web.admin.playbackPolicy.quality": [
+    {
+      "type": 0,
+      "value": "Viewer quality"
+    }
+  ],
+  "web.admin.playbackPolicy.files": [
+    {
+      "type": 0,
+      "value": "Requested / selected file"
+    }
+  ],
+  "web.admin.playbackPolicy.source": [
+    {
+      "type": 0,
+      "value": "Video codec / kbps / level"
+    }
+  ],
+  "web.admin.playbackPolicy.decoder": [
+    {
+      "type": 0,
+      "value": "Reported / effective HEVC limit"
+    }
+  ],
+  "web.admin.playbackPolicy.levelBounds": [
+    {
+      "type": 0,
+      "value": "Decoder level / reported / effective limit"
+    }
+  ],
+  "web.admin.playbackPolicy.hdr": [
+    {
+      "type": 0,
+      "value": "HDR10 output limit"
+    }
+  ],
+  "web.admin.playbackPolicy.route": [
+    {
+      "type": 0,
+      "value": "Delivery / reason"
+    }
+  ],
+  "web.admin.playbackPolicy.copy": [
+    {
+      "type": 0,
+      "value": "Original video copied"
+    }
+  ],
+  "web.admin.playbackPolicy.encode": [
+    {
+      "type": 0,
+      "value": "Video encoded"
+    }
+  ],
+  "web.admin.playbackPolicy.adaptation": [
+    {
+      "type": 0,
+      "value": "Adaptation reasons"
+    }
+  ],
+  "web.admin.playbackPolicy.operation": [
+    {
+      "type": 0,
+      "value": "Operation / failure"
+    }
+  ],
+  "web.admin.playbackPolicy.ignored": [
+    {
+      "type": 0,
+      "value": "Automatic estimates ignored for planning"
+    }
+  ],
+  "web.admin.playbackPolicy.unknown": [
+    {
+      "type": 0,
+      "value": "A dash indicates missing evidence or no bound. Rates are in kbps."
+    }
+  ],
+  "web.admin.playbackPolicy.unregistered": [
+    {
+      "type": 0,
+      "value": "Unregistered"
+    }
+  ],
+  "web.admin.playbackPolicy.evidence": [
+    {
+      "type": 0,
+      "value": "Decoder evidence"
+    }
   ]
 }

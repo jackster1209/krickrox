@@ -1190,6 +1190,10 @@ type EffectiveRecipeV3 struct {
 }
 
 type SourceDescriptorV3 struct {
+	// copyLevelKbps is set only on a local copy during original-video
+	// evaluation. It never comes from the client or changes stored evidence.
+	copyLevelKbps int
+
 	MediaFileID int `json:"media_file_id"`
 	// DurationSeconds is the full runtime of this source, independent of where
 	// the delivery's timeline is anchored: never `total - source_start`, and
