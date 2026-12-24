@@ -16,7 +16,7 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  internal/apiv2/admin_devices.go               |   1 +
  internal/apiv2/admin_playback_policy.go       | 104 +++
  internal/apiv2/admin_playback_policy_test.go  |  64 ++
- internal/backup/tables.go                     |   2 +-
+ internal/backup/tables.go                     |   1 +
  internal/playback/admin_policy.go             | 153 ++++
  internal/playback/admin_policy_test.go        |  19 +
  internal/playback/planstore/policy.go         | 132 +++
@@ -43,7 +43,7 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  web/src/pages/AdminUserDetail.tsx             |   2 +
  .../pages/admin-insights/LiveActivityTab.tsx  |   2 +
  .../pages/adminDevices/DeviceDetailPanel.tsx  |   2 +
- 38 files changed, 3772 insertions(+), 12 deletions(-)
+ 38 files changed, 3772 insertions(+), 11 deletions(-)
  create mode 100644 internal/api/handlers/playback_policy.go
  create mode 100644 internal/api/handlers/playback_policy_test.go
  create mode 100644 internal/apiv2/admin_playback_policy.go
@@ -1545,14 +1545,13 @@ index 0000000000000000000000000000000000000000..ca15803768e3d92bdfaf4cbdcde717e3
 +	}
 +}
 diff --git a/internal/backup/tables.go b/internal/backup/tables.go
-index 0b76bcd2b36f4d39480ae395c13f44041216d01b..56d0c9c1819ea741a0d00ba7757faab9866ecf67 100644
+index 17551a3aedc6eb88244c1c7575115cbe853a80a0..84aabf605165daef748c04fe3521ee9e6d9b6fe6 100644
 --- a/internal/backup/tables.go
 +++ b/internal/backup/tables.go
-@@ -73,3 +73,3 @@ var restoredDataTables = strings.Fields(`
- 	media_root_overrides movie_availability notification_preferences observed_media_locations
--	overlay_images page_sections people playback_plan_outcomes playback_start_refusals
-+	overlay_images page_sections people playback_plan_outcomes playback_policy_revisions playback_start_refusals
- 	plugin_archives plugin_capabilities plugin_installations
+@@ -64,2 +64,3 @@
+ var restoredDataTables = strings.Fields(`
++	playback_policy_revisions
+ 	abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
 diff --git a/internal/playback/admin_policy.go b/internal/playback/admin_policy.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..6eb2009bb1f841f264418bd3eb78fe80386c55a0
