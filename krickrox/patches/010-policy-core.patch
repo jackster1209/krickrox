@@ -9,16 +9,14 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  docs/admin-api.md                             |  19 +
  internal/api/handlers/playback.go             |   3 +-
  internal/api/handlers/playback_direct.go      |   1 +
- .../handlers/playback_direct_rules_test.go    |   9 +
  internal/api/handlers/playback_policy.go      | 118 +++
- internal/api/handlers/playback_policy_test.go |  89 ++
+ internal/api/handlers/playback_policy_test.go | 189 ++++
  internal/api/handlers/playback_v3.go          |   9 +
  internal/api/router.go                        |   4 +-
  internal/apiv2/admin_devices.go               |   1 +
  internal/apiv2/admin_playback_policy.go       | 104 +++
  internal/apiv2/admin_playback_policy_test.go  |  64 ++
- internal/apiv2/schema_ownership_test.go       |   2 +-
- internal/backup/tables.go                     |   2 +-
+ internal/backup/tables.go                     |   1 +
  internal/playback/admin_policy.go             | 153 ++++
  internal/playback/admin_policy_test.go        |  19 +
  internal/playback/planstore/policy.go         | 132 +++
@@ -31,7 +29,8 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  krickrox/catalog/catalog.py                   |  25 +
  krickrox/catalog/en.json                      |  53 ++
  .../sql/20261214022924_playback_policy.sql    |  17 +
- scripts/ci/db-contracts.txt                   |   5 +
+ .../ci/db-contracts/internal/api/handlers.txt |   1 +
+ .../internal/playback/planstore.txt           |   2 +
  web/src/api/v2/operations.ts                  |   3 +
  web/src/api/v2/schema.ts                      | 486 +++++++++++
  .../components/admin/PlaybackPolicy.test.tsx  |  68 ++
@@ -44,7 +43,7 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  web/src/pages/AdminUserDetail.tsx             |   2 +
  .../pages/admin-insights/LiveActivityTab.tsx  |   2 +
  .../pages/adminDevices/DeviceDetailPanel.tsx  |   2 +
- 39 files changed, 3684 insertions(+), 13 deletions(-)
+ 38 files changed, 3772 insertions(+), 11 deletions(-)
  create mode 100644 internal/api/handlers/playback_policy.go
  create mode 100644 internal/api/handlers/playback_policy_test.go
  create mode 100644 internal/apiv2/admin_playback_policy.go
@@ -58,6 +57,8 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  create mode 100644 krickrox/catalog/catalog.py
  create mode 100644 krickrox/catalog/en.json
  create mode 100644 migrations/sql/20261214022924_playback_policy.sql
+ create mode 100644 scripts/ci/db-contracts/internal/api/handlers.txt
+ create mode 100644 scripts/ci/db-contracts/internal/playback/planstore.txt
  create mode 100644 web/src/components/admin/PlaybackPolicy.test.tsx
  create mode 100644 web/src/components/admin/PlaybackPolicy.tsx
 
@@ -969,33 +970,6 @@ index 528767c83ab7f03325cd3965a0779dc5bf82da82..9f90d9063e0966871e81f97a952e9d82
 +	policy  *playback.AdminPolicy
  	pinned  bool
  	unkeyed bool
-diff --git a/internal/api/handlers/playback_direct_rules_test.go b/internal/api/handlers/playback_direct_rules_test.go
-index 08f30494cea8d1665d312bd2eec9d8ea2c2f64d7..55f0f1d694862b5825e1cdd21a1ceef026a1bf31 100644
---- a/internal/api/handlers/playback_direct_rules_test.go
-+++ b/internal/api/handlers/playback_direct_rules_test.go
-@@ -238,6 +238,8 @@ func TestKnownDirectOnlyDeviceUnderProxyOnlyIsRefusedFinally(t *testing.T) {
- func TestDirectStartKeepsTheFallbackWhenTheProxyGoesAfterThePinnedPreview(t *testing.T) {
- 	state := &directStateV3{enrolled: true, device: directconn.DeviceDirect{Policy: "automatic", APIReady: true, ConnectionKey: "direct:path-1", PathGeneration: 3}}
- 	f := newDirectStartV3(t, state, 1)
-+	reader := &testPolicyReader{policy: playback.AdminPolicy{Revision: 7}}
-+	f.handler.PolicyReader = reader
- 	// Proxy selections 1 and 2 are the two previews; every later one, the
- 	// commit's included, finds the proxy gone.
- 	f.planner.proxyLostAfter = 2
-@@ -263,6 +265,13 @@ func TestDirectStartKeepsTheFallbackWhenTheProxyGoesAfterThePinnedPreview(t *tes
- 		}
- 		t.Fatalf("start with the proxy gone after the pinned preview: err=%v terminal=%q; want a plan on the API host, as when the proxy goes after the first preview", err, reason)
- 	}
-+	record, err := f.handler.PlanStoreV3.GetAttempt(t.Context(), response.SessionID)
-+	if err != nil {
-+		t.Fatal(err)
-+	}
-+	if reader.reads != 1 || record.PolicyDecision.Policy != reader.policy {
-+		t.Fatalf("lost proxy: %d policy reads, saved policy %+v, want one read of %+v", reader.reads, record.PolicyDecision.Policy, reader.policy)
-+	}
- 	if got := response.PlaybackPlan.Stream.URL; !strings.HasPrefix(got, "/") {
- 		t.Fatalf("stream URL origin %q, want the API host's path", urlOriginV3(got))
- 	}
 diff --git a/internal/api/handlers/playback_policy.go b/internal/api/handlers/playback_policy.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..39bdc8f8d5eabf8b401b67c8b644ed4285001b59
@@ -1122,20 +1096,23 @@ index 0000000000000000000000000000000000000000..39bdc8f8d5eabf8b401b67c8b644ed42
 +}
 diff --git a/internal/api/handlers/playback_policy_test.go b/internal/api/handlers/playback_policy_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..6e99d848e57f528791fa55d93ba09420762645a3
+index 0000000000000000000000000000000000000000..5cd1d510f7102211d855b07371f5858d97127db4
 --- /dev/null
 +++ b/internal/api/handlers/playback_policy_test.go
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,189 @@
 +package handlers
 +
 +import (
 +	"context"
++	"strings"
 +	"testing"
 +
 +	"github.com/google/uuid"
 +
 +	apimw "github.com/Silo-Server/silo-server/internal/api/middleware"
 +	"github.com/Silo-Server/silo-server/internal/auth"
++	"github.com/Silo-Server/silo-server/internal/directconn"
++	"github.com/Silo-Server/silo-server/internal/models"
 +	"github.com/Silo-Server/silo-server/internal/playback"
 +	"github.com/Silo-Server/silo-server/internal/playback/planstore"
 +	"github.com/Silo-Server/silo-server/internal/userstore"
@@ -1214,6 +1191,103 @@ index 0000000000000000000000000000000000000000..6e99d848e57f528791fa55d93ba09420
 +	}
 +	registry.entries = []userstore.DeviceEntry{{DeviceID: "receiver"}}
 +	check(users[0], "receiver", false)
++}
++
++func TestPlaybackPolicyLostPinnedProxy(t *testing.T) {
++	device := directconn.DeviceDirect{Policy: "automatic", APIReady: true, ConnectionKey: "direct:path-1", PathGeneration: 3}
++	f := newDirectStartV3(t, &directStateV3{enrolled: true, device: device}, 1)
++	reader := &testPolicyReader{policy: playback.AdminPolicy{Revision: 7, Registered: true, PolicyRule: playback.PolicyRule{Network: "automatic", HEVC: "reported"}}}
++	f.handler.PolicyReader = reader
++
++	// Both previews succeed. Losing the pinned proxy at commit forces
++	// the same start to retry without a connection key.
++	f.planner.proxyLostAfter = 2
++	response, err := f.handler.StartPlaybackV2(newAuthorizedPlaybackContext(), f.caller, f.request)
++	if err != nil || response.PlaybackPlan == nil || !strings.HasPrefix(response.PlaybackPlan.Stream.URL, "/") {
++		t.Fatalf("expected fallback to API host, got %v, terminal %v", err, response.Terminal)
++	}
++	f.planner.mu.Lock()
++	selections := f.planner.proxyPlans
++	f.planner.mu.Unlock()
++	if selections != 4 {
++		t.Fatalf("got %d proxy selections, want two previews, pinned commit and retry", selections)
++	}
++	record, err := f.handler.PlanStoreV3.GetAttempt(t.Context(), response.SessionID)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if reader.reads != 1 || record.PolicyDecision.Policy != reader.policy {
++		t.Fatalf("lost proxy: %d policy reads, saved policy %+v, want one read of %+v", reader.reads, record.PolicyDecision.Policy, reader.policy)
++	}
++}
++
++// The optional modules both need an HDR original and a lower-bitrate SDR sibling.
++func policyMultiVersionFixture(t *testing.T) (*PlaybackHandler, *models.MediaFile, *models.MediaFile, playback.StartRequestV3) {
++	t.Helper()
++	source := v3HandlerFixtureFile(t)
++	source.Container = "mkv"
++	source.FilePath = writePlaybackTestMediaFile(t, "movie-4k.mkv")
++	source.CodecVideo = "hevc"
++	source.Resolution = "2160p"
++	source.Bitrate = 64_000
++	source.VideoTracks = []models.VideoTrack{{
++		Codec: "hevc", Profile: "main 10", Level: 153, Width: 3840, Height: 2160,
++		FrameRate: "24000/1001", Bitrate: 64_000, BitDepth: 10,
++		VideoRange: "HDR10", VideoRangeType: "HDR10",
++	}}
++
++	alternateValue := *source
++	alternate := &alternateValue
++	alternate.ID = 84
++	alternate.FilePath = writePlaybackTestMediaFile(t, "movie-1080p.mkv")
++	alternate.CodecVideo = "h264"
++	alternate.Resolution = "1080p"
++	alternate.Bitrate = 8_000
++	alternate.VideoTracks = []models.VideoTrack{{
++		Codec: "h264", Profile: "high", Level: 41, Width: 1920, Height: 1080,
++		FrameRate: "24000/1001", Bitrate: 8_000, BitDepth: 8,
++		VideoRange: "SDR", VideoRangeType: "SDR",
++	}}
++
++	files := map[int]*models.MediaFile{source.ID: source, alternate.ID: alternate}
++	handler := newKeyedPlaybackHandler(playback.NewSessionManager(0, 0), mapPlaybackFileResolver{files: files})
++	handler.FileVersionFetcher = testPlaybackFileVersionFetcher{byContent: map[string][]*models.MediaFile{
++		source.ContentID: {source, alternate},
++	}}
++	handler.SettingsRepo = &mutablePlaybackSettingsV3{values: map[string]string{"transcode_enabled": "true", "allow_4k_transcode": "true"}}
++	handler.PlaybackConfig = playbackTestConfig(writePlaybackTestFFmpeg(t), t.TempDir())
++	presetLocalRegistryV3(handler, playback.NewTransformationRegistryV3([]playback.TransformationSpecV3{
++		{Name: playback.TransformationAudioToAACV3, RecipeVersion: playback.TransformationAudioToAACRecipeVersionV3, Available: true},
++		{Name: playback.TransformationVideoToH264V3, RecipeVersion: "2", Available: true},
++	}))
++	handler.ItemAccess = allowAllPlaybackItemAccess{}
++
++	startRequest := v3HandlerStartRequest()
++	startRequest.QualityPreference = "auto"
++	startRequest.Capabilities.CodecsVideo = []string{"hevc", "h264"}
++	startRequest.Capabilities.CodecsVideoHardware = []string{"hevc", "h264"}
++	startRequest.Capabilities.Containers = []string{"mkv", "hls"}
++	startRequest.Capabilities.MaxResolution = "2160p"
++	startRequest.Capabilities.VideoDecode = []playback.VideoDecodeCapabilityV3{{
++		Codec: "hevc", Profiles: []string{"main 10"}, Levels: []int{153}, BitDepths: []int{10},
++		MaxWidth: 3840, MaxHeight: 2160, MaxFrameRate: 60, MaxBitrateKbps: 80_000, Hardware: true,
++	}}
++	hdr := &playback.HDRCapabilitiesV3{HDR10: true}
++	startRequest.Capabilities.HDRDetails = hdr
++	startRequest.ClientPlaybackContext.Output.HDRDetails = hdr
++	startRequest.ClientPlaybackContext.Deliveries = map[string]playback.DeliveryCapabilityV3{
++		playback.DeliveryClassOriginalHTTPV3: {
++			Enabled: true, SupportedOnDevice: true, Containers: []string{"mkv"},
++			VideoCodecs: []string{"hevc", "h264"}, AudioDecodeCodecs: []string{"aac"},
++		},
++		playback.DeliveryClassHLSV3: {
++			Enabled: true, SupportedOnDevice: true, Containers: []string{"hls"},
++			VideoCodecs: []string{"h264"}, AudioDecodeCodecs: []string{"aac"},
++		},
++	}
++	handler.InstallationID = serviceInstallation
++	startRequest.Capabilities.VideoDecode = append(startRequest.Capabilities.VideoDecode, v3HandlerStartRequest().Capabilities.VideoDecode[0])
++	return handler, source, alternate, startRequest
 +}
 diff --git a/internal/api/handlers/playback_v3.go b/internal/api/handlers/playback_v3.go
 index 246b6a25fcb16c4b644cdad3cba4f29c104ac008..25f94159a4427b50f749c7bc1d558e4b6d7fa275 100644
@@ -1470,28 +1544,14 @@ index 0000000000000000000000000000000000000000..ca15803768e3d92bdfaf4cbdcde717e3
 +		t.Fatalf("read %d %s", res.Code, res.Body.String())
 +	}
 +}
-diff --git a/internal/apiv2/schema_ownership_test.go b/internal/apiv2/schema_ownership_test.go
-index 8893d32042d37cb760139491932d23ff289e0cf2..911e68306488fd479807294f5b8d9f7bf128a780 100644
---- a/internal/apiv2/schema_ownership_test.go
-+++ b/internal/apiv2/schema_ownership_test.go
-@@ -23,7 +23,7 @@ var approvedDomainSchemaTypes = map[string]string{
- 	"github.com/Silo-Server/silo-server/internal/models":                "AudioTrack VideoTrack",
- 	"github.com/Silo-Server/silo-server/internal/nodesource":            "PathMapping",
- 	"github.com/Silo-Server/silo-server/internal/onboarding":            "Flow SettingOption SettingSpec Step StepLink",
--	"github.com/Silo-Server/silo-server/internal/playback":              "AppliedQuirkV3 AudioClaimsV3 AudioPassthroughEntryV3 AudioPassthroughV3 AvailableQualityV3 ClientCapabilities ClientCodecCapabilitiesV3 ClientPlaybackContextV3 DegradationWarningV3 DeliveryCapabilityV3 DeliverySubtitleCapabilitiesV3 DetectedBackend DeviceContextV3 DolbyVisionProfileCapabilityV3 EffectiveRecipeV3 EmbeddedSubtitleV3 FailureV3 HDRCapabilitiesV3 HLSSubtitleRenditionV3 NativeEmbeddedSubtitleCapabilityV3 OutputContextV3 OutputDisplayV3 RenderDeviceInfo SelectedTracksV3 StreamV3 SubtitleArtifactV3 SubtitleClaimsV3 SubtitleDecisionV3 SubtitleInventoryHLSRenditionV3 SubtitleInventoryItemV3 TerminalV3 TimelineV3 TrackIdentityV3 TransformationV3 ValidationClaimsV3 VideoClaimsV3 VideoDecodeCapabilityV3",
-+	"github.com/Silo-Server/silo-server/internal/playback":              "AdminPolicy PolicyRule PolicyLayer PolicyView PolicyDecision AppliedQuirkV3 AudioClaimsV3 AudioPassthroughEntryV3 AudioPassthroughV3 AvailableQualityV3 ClientCapabilities ClientCodecCapabilitiesV3 ClientPlaybackContextV3 DegradationWarningV3 DeliveryCapabilityV3 DeliverySubtitleCapabilitiesV3 DetectedBackend DeviceContextV3 DolbyVisionProfileCapabilityV3 EffectiveRecipeV3 EmbeddedSubtitleV3 FailureV3 HDRCapabilitiesV3 HLSSubtitleRenditionV3 NativeEmbeddedSubtitleCapabilityV3 OutputContextV3 OutputDisplayV3 RenderDeviceInfo SelectedTracksV3 StreamV3 SubtitleArtifactV3 SubtitleClaimsV3 SubtitleDecisionV3 SubtitleInventoryHLSRenditionV3 SubtitleInventoryItemV3 TerminalV3 TimelineV3 TrackIdentityV3 TransformationV3 ValidationClaimsV3 VideoClaimsV3 VideoDecodeCapabilityV3",
- 	"github.com/Silo-Server/silo-server/internal/policy":                "CompileIssue",
- 	"github.com/Silo-Server/silo-server/internal/profileavatar":         "AvatarCatalog AvatarCategory AvatarPreset",
- 	"github.com/Silo-Server/silo-server/internal/requests":              "FeatureStatus RouterOption",
 diff --git a/internal/backup/tables.go b/internal/backup/tables.go
-index 0b76bcd2b36f4d39480ae395c13f44041216d01b..56d0c9c1819ea741a0d00ba7757faab9866ecf67 100644
+index 17551a3aedc6eb88244c1c7575115cbe853a80a0..84aabf605165daef748c04fe3521ee9e6d9b6fe6 100644
 --- a/internal/backup/tables.go
 +++ b/internal/backup/tables.go
-@@ -73,3 +73,3 @@ var restoredDataTables = strings.Fields(`
- 	media_root_overrides movie_availability notification_preferences observed_media_locations
--	overlay_images page_sections people playback_plan_outcomes playback_start_refusals
-+	overlay_images page_sections people playback_plan_outcomes playback_policy_revisions playback_start_refusals
- 	plugin_archives plugin_capabilities plugin_installations
+@@ -64,2 +64,3 @@
+ var restoredDataTables = strings.Fields(`
++	playback_policy_revisions
+ 	abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
 diff --git a/internal/playback/admin_policy.go b/internal/playback/admin_policy.go
 new file mode 100644
 index 0000000000000000000000000000000000000000..6eb2009bb1f841f264418bd3eb78fe80386c55a0
@@ -1991,10 +2051,7 @@ index 3b6dfa39f5c767f0f859426a14c532b0b2adc839..4d71cc2c50c49380b87ba3a484ddcf02
  	)
  	if errors.Is(err, pgx.ErrNoRows) {
  		return nil, playback.ErrSessionNotFound
-@@ -467,9 +467,9 @@ func (s *Postgres) CompleteReplan(ctx context.Context, sessionID, requestID, lea
- 			effective_media_file_id = $2, current_plan_id = $3,
- 			current_replan_request_id = $4, current_plan = $5, frozen_recipe = $6,
- 			normalized_request = $7, start_response = $8, expires_at = $9, desired_tracks = $11,
+@@ -470,6 +470,6 @@ func (s *Postgres) CompleteReplan(ctx context.Context, sessionID, requestID, lea
 -			plan_attribution = $12, updated_at = NOW()
 +			plan_attribution = $12, policy_decision = $13, updated_at = NOW()
  		WHERE session_id = $1::uuid AND current_replan_request_id = $10 AND stopped_at IS NULL`,
@@ -2161,22 +2218,21 @@ index 0000000000000000000000000000000000000000..319ca11f8dd548b4f2452c7b4a60b33b
 +-- +goose Down
 +ALTER TABLE playback_v3_attempts DROP COLUMN policy_decision;
 +DROP TABLE playback_policy_revisions;
-diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
-index 191ecaacd8bdfac374a48b0dd487b22e01fb38fc..6d0310dfa7847803a892c742b1dc128b760cb394 100644
---- a/scripts/ci/db-contracts.txt
-+++ b/scripts/ci/db-contracts.txt
-@@ -2628,6 +2628,11 @@
- ./internal/catalog TestClaimRefreshCandidatesRanksProminenceBeforeIDDB
- ./internal/api/handlers TestSyntheticSeasonReadsNeedTheSeasonsEpisodesDB
- 
-+# Administrator playback policy
-+./internal/playback/planstore TestPlaybackPolicyDB
+diff --git a/scripts/ci/db-contracts/internal/api/handlers.txt b/scripts/ci/db-contracts/internal/api/handlers.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7aad02711af3cbdf8201ec72374fc47975bf139
+--- /dev/null
++++ b/scripts/ci/db-contracts/internal/api/handlers.txt
+@@ -0,0 +1 @@
 +./internal/api/handlers TestPlaybackPolicyIdentityDB
+diff --git a/scripts/ci/db-contracts/internal/playback/planstore.txt b/scripts/ci/db-contracts/internal/playback/planstore.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..186d7723346a5216e5257d9311db8f7d5caea761
+--- /dev/null
++++ b/scripts/ci/db-contracts/internal/playback/planstore.txt
+@@ -0,0 +1,2 @@
++./internal/playback/planstore TestPlaybackPolicyDB
 +./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
-+
- # Party state follows profile and history removal under concurrent playback.
- ./internal/userstore/pgstore TestPartyHistoryAndProfileRemovalDB
- ./internal/watchtogether TestPartyHistoryRemovalOrdersPendingCheckpointPG
 diff --git a/web/src/api/v2/operations.ts b/web/src/api/v2/operations.ts
 index 8051151a27d8b50370930dfd0e8978bf31ce21dd..7f0be88220f2ec33f167e3e8da45e99e8c409ec8 100644
 --- a/web/src/api/v2/operations.ts
@@ -4184,14 +4240,12 @@ index c5deff9bdb040a81843d33cb10d68dc12ca1060b..75e262bf996b04e0a8bf19ec3587725b
  import { useMemo, useState } from "react";
  import { useParams, useSearchParams } from "react-router";
  import { Search, X } from "lucide-react";
-@@ -216,6 +217,7 @@ export default function AdminDevices() {
+@@ -216,4 +217,5 @@ export default function AdminDevices() {
          }
        />
  
 +      <PlaybackPolicy />
        {/* fleet pulse */}
-       {!isLoading && devices.length > 0 && (
-         <FleetPulse
 diff --git a/web/src/pages/AdminUserDetail.tsx b/web/src/pages/AdminUserDetail.tsx
 index f66e08b4cbfd7a99b976e23ea6db1aeeaa5a163a..9bb332008c19613ef80b0f335c5b4a6e70ca2b73 100644
 --- a/web/src/pages/AdminUserDetail.tsx
