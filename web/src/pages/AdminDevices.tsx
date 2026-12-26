@@ -1,3 +1,4 @@
+import { PlaybackPolicy } from "@/components/admin/PlaybackPolicy";
 import { useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router";
 import { Search, X } from "lucide-react";
@@ -233,6 +234,7 @@ export default function AdminDevices() {
         }
       />
 
+      <PlaybackPolicy />
       {/* fleet pulse */}
       {stats.devices > 0 && (
         <FleetPulse stats={stats} groupBy={groupBy} onGroupByChange={setGroupBy} />
