@@ -15,7 +15,7 @@ Subject: [PATCH] Separate bandwidth observations from enforcement and preserve
  internal/apiv2/admin_playback_policy_test.go  |  52 +++++++
  internal/apiv2/settings.go                    |   9 ++
  internal/playback/policy_bandwidth.go         |   2 +-
- .../ci/db-contracts/internal/api/handlers.txt |   1 +
+ scripts/ci/db-contracts.txt                   |   1 +
  11 files changed, 419 insertions(+), 6 deletions(-)
  create mode 100644 internal/api/handlers/playback_bandwidth_policy.go
  create mode 100644 internal/api/handlers/playback_bandwidth_policy_test.go
@@ -619,10 +619,11 @@ index 7e279e904ccf4279cd6c4e9eeb4a176f6066d1ff..8bbaf2d1aaff1b128663897a5d1f4e00
  
 -const HasBandwidthPolicy = false
 +const HasBandwidthPolicy = true
-diff --git a/scripts/ci/db-contracts/internal/api/handlers.txt b/scripts/ci/db-contracts/internal/api/handlers.txt
-index a7aad02711af3cbdf8201ec72374fc47975bf139..d4a91916e8a2670e7ce5b95c101d1f02cc1c6a47 100644
---- a/scripts/ci/db-contracts/internal/api/handlers.txt
-+++ b/scripts/ci/db-contracts/internal/api/handlers.txt
-@@ -1 +1,2 @@
+diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
+index 25c2966cb4132ed24701936376aa2a6ee665163b..aa019bb5cffb26f51439948e6d1a6a186b50bc53 100644
+--- a/scripts/ci/db-contracts.txt
++++ b/scripts/ci/db-contracts.txt
+@@ -8,2 +8,3 @@
  ./internal/api/handlers TestPlaybackPolicyIdentityDB
 +./internal/api/handlers TestPlaybackPolicyObservationsDB
+ ./internal/playback/planstore TestPlaybackPolicyDB
