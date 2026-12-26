@@ -29,8 +29,7 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  krickrox/catalog/catalog.py                   |  25 +
  krickrox/catalog/en.json                      |  53 ++
  .../sql/20261214022924_playback_policy.sql    |  17 +
- .../ci/db-contracts/internal/api/handlers.txt |   1 +
- .../internal/playback/planstore.txt           |   2 +
+ scripts/ci/db-contracts.txt                   |   5 +
  web/src/api/v2/operations.ts                  |   3 +
  web/src/api/v2/schema.ts                      | 486 +++++++++++
  .../components/admin/PlaybackPolicy.test.tsx  |  68 ++
@@ -43,7 +42,7 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  web/src/pages/AdminUserDetail.tsx             |   2 +
  .../pages/admin-insights/LiveActivityTab.tsx  |   2 +
  .../pages/adminDevices/DeviceDetailPanel.tsx  |   2 +
- 38 files changed, 3772 insertions(+), 11 deletions(-)
+ 37 files changed, 3774 insertions(+), 11 deletions(-)
  create mode 100644 internal/api/handlers/playback_policy.go
  create mode 100644 internal/api/handlers/playback_policy_test.go
  create mode 100644 internal/apiv2/admin_playback_policy.go
@@ -57,8 +56,6 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  create mode 100644 krickrox/catalog/catalog.py
  create mode 100644 krickrox/catalog/en.json
  create mode 100644 migrations/sql/20261214022924_playback_policy.sql
- create mode 100644 scripts/ci/db-contracts/internal/api/handlers.txt
- create mode 100644 scripts/ci/db-contracts/internal/playback/planstore.txt
  create mode 100644 web/src/components/admin/PlaybackPolicy.test.tsx
  create mode 100644 web/src/components/admin/PlaybackPolicy.tsx
 
@@ -2218,21 +2215,19 @@ index 0000000000000000000000000000000000000000..319ca11f8dd548b4f2452c7b4a60b33b
 +-- +goose Down
 +ALTER TABLE playback_v3_attempts DROP COLUMN policy_decision;
 +DROP TABLE playback_policy_revisions;
-diff --git a/scripts/ci/db-contracts/internal/api/handlers.txt b/scripts/ci/db-contracts/internal/api/handlers.txt
-new file mode 100644
-index 0000000000000000000000000000000000000000..a7aad02711af3cbdf8201ec72374fc47975bf139
---- /dev/null
-+++ b/scripts/ci/db-contracts/internal/api/handlers.txt
-@@ -0,0 +1 @@
+diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
+index 13dec021e30add86f3eb72c660b93acf04226084..25c2966cb4132ed24701936376aa2a6ee665163b 100644
+--- a/scripts/ci/db-contracts.txt
++++ b/scripts/ci/db-contracts.txt
+@@ -4,3 +4,8 @@
+ # The dbpins runner requires every named test and subtest to pass without
+ # skipping. Run against a disposable, migrated database with make test-db-contracts.
++
++# KrickRox keeps account and device policies separate across playback attempts.
 +./internal/api/handlers TestPlaybackPolicyIdentityDB
-diff --git a/scripts/ci/db-contracts/internal/playback/planstore.txt b/scripts/ci/db-contracts/internal/playback/planstore.txt
-new file mode 100644
-index 0000000000000000000000000000000000000000..186d7723346a5216e5257d9311db8f7d5caea761
---- /dev/null
-+++ b/scripts/ci/db-contracts/internal/playback/planstore.txt
-@@ -0,0 +1,2 @@
 +./internal/playback/planstore TestPlaybackPolicyDB
 +./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
+
 diff --git a/web/src/api/v2/operations.ts b/web/src/api/v2/operations.ts
 index 8051151a27d8b50370930dfd0e8978bf31ce21dd..7f0be88220f2ec33f167e3e8da45e99e8c409ec8 100644
 --- a/web/src/api/v2/operations.ts
