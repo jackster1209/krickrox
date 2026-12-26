@@ -86,9 +86,8 @@ Existing library data is preserved when upgrading.
     </td>
     <td width="33%" valign="top">
       <strong>Scale</strong><br><br>
-      Start with one integrated server; add transcode nodes that need only its
-      URL and a key, or proxy nodes that share its PostgreSQL and Redis, when
-      you need to.
+      Start with one integrated server; add transcode and proxy nodes that
+      need only its URL and a key when you need to.
     </td>
   </tr>
 </table>
@@ -115,9 +114,10 @@ docker compose up -d
 
 Open <http://localhost:8090> and complete onboarding.
 
-Hardware transcoding (VA-API or NVIDIA) and PostgreSQL and Redis access for
-proxy nodes on other hosts are commented out in `docker-compose.yml`; uncomment
-the lines you need. Transcode nodes reach the server on its web port.
+Hardware transcoding (VA-API or NVIDIA) and the PostgreSQL and Redis ports for
+another Silo server are commented out in `docker-compose.yml`; uncomment the
+lines you need. Proxy and transcode nodes reach the server on its web port and
+need neither PostgreSQL nor Redis.
 
 ### Updating an install from before the omnibus image
 
