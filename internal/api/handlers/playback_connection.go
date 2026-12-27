@@ -44,8 +44,15 @@ func (h *PlaybackHandler) PlaybackConnection(ctx context.Context, device string,
 	// within the reading lifetime count toward the budget and retest schedule.
 	settings := h.playbackConfig()
 	probe, sample := h.currentReadings(state.Probe, state.PlaybackSample)
+	policy, err := h.ViewerPlaybackPolicy(ctx, device)
+	if err != nil {
+		return state, err
+	}
 	state.AutoBudgetKbps = connectionstore.Budget(probe, sample, state.LearnedLimit, requestBitrateCapV3(ctx))
-	state.RetestAfter = connectionstore.RetestAfter(probe, state.LearnedLimit, h.bandwidthProbeTargetKbps(ctx), !settings.AutomaticBandwidthProbeOff)
+	state.RetestAfter = connectionstore.RetestAfter(probe, state.LearnedLimit, h.bandwidthProbeTargetKbps(ctx), !settings.AutomaticBandwidthProbeOff && policy.Network != "disabled")
+	if policy.IgnoresEstimates() {
+		state.AutoBudgetKbps = connectionstore.Budget(nil, nil, nil, requestBitrateCapV3(ctx))
+	}
 	return state, nil
 }
 
@@ -80,6 +87,8 @@ func (h *PlaybackHandler) applyConnectionReading(r *http.Request, req *playback.
 // connection row (and whether a lookup ran) so applyLearnedLimitWithRow can
 // reuse its learned limit without a second playback_connections query.
 func (h *PlaybackHandler) applyConnectionReadingRow(r *http.Request, req *playback.StartRequestV3, key string) (*connectionstore.AdminConnection, bool, error) {
+	d := policyDecision(r.Context())
+	d.ProbeKbps, d.SampleKbps, d.LearnedKbps, d.LearnedUntil = 0, 0, 0, ""
 	if !playback.HasFeatureV3(req.ClientFeatures, playback.FeatureBufferingQualityV1) ||
 		req.QualityPreference != playback.QualityAutoV3 || req.BandwidthEstimateKbps != nil || req.LearnedLimit == playback.LearnedLimitIgnoreV3 {
 		return nil, false, nil
@@ -93,6 +102,15 @@ func (h *PlaybackHandler) applyConnectionReadingRow(r *http.Request, req *playba
 		return nil, true, nil
 	}
 	probe, sample := h.currentReadings(c.Probe, c.PlaybackSample)
+	if c.LearnedLimit != nil {
+		rememberLimit(r.Context(), c.LearnedLimit.Kbps, c.LearnedLimit.ExpiresAt)
+	}
+	if probe != nil {
+		d.ProbeKbps = probe.Kbps
+	}
+	if sample != nil {
+		d.SampleKbps = sample.Kbps
+	}
 	if kbps := connectionstore.PlanningReading(key, probe, sample); kbps > 0 {
 		req.BandwidthEstimateKbps, req.BandwidthEstimateSource = &kbps, playback.BandwidthEstimateProbeV3
 	}
@@ -134,6 +152,22 @@ func (h *PlaybackHandler) applyLearnedLimit(r *http.Request, req *playback.Start
 }
 
 func (h *PlaybackHandler) applyLearnedLimitWithRow(r *http.Request, req *playback.StartRequestV3, clientSent bool, key, record string, outputBound func() bool, prefetched *connectionstore.AdminConnection, hasPrefetched bool, clearAlso ...string) (*playback.BandwidthLimitV3, error) {
+	p := policyDecision(r.Context()).Policy
+	if p.IgnoresEstimates() {
+		// Retain observation, freshness, route attribution and explicit clear.
+		// Only scalar fields of this local observation are rewritten.
+		observation := *req
+		req.BandwidthEstimateKbps, req.BandwidthEstimateSource, req.ObservedThroughputKbps = nil, "", nil
+		if p.Network == "disabled" && observation.LearnedLimit != playback.LearnedLimitClearV3 {
+			return nil, nil
+		}
+		_, err := h.processLearnedLimit(r, &observation, clientSent, key, record, outputBound, prefetched, hasPrefetched, clearAlso...)
+		return nil, err
+	}
+	return h.processLearnedLimit(r, req, clientSent, key, record, outputBound, prefetched, hasPrefetched, clearAlso...)
+}
+
+func (h *PlaybackHandler) processLearnedLimit(r *http.Request, req *playback.StartRequestV3, clientSent bool, key, record string, outputBound func() bool, prefetched *connectionstore.AdminConnection, hasPrefetched bool, clearAlso ...string) (*playback.BandwidthLimitV3, error) {
 	if !playback.HasFeatureV3(req.ClientFeatures, playback.FeatureBufferingQualityV1) {
 		return nil, nil
 	}
@@ -196,6 +230,7 @@ func (h *PlaybackHandler) applyLearnedLimitWithRow(r *http.Request, req *playbac
 		// The stricter request estimate wins; the limit did not lower the plan.
 		return nil, nil
 	}
+	rememberLimit(r.Context(), limit.Kbps, limit.ExpiresAt)
 	req.BandwidthEstimateKbps = new(limit.Kbps)
 	req.BandwidthEstimateSource = playback.BandwidthEstimateObservedRebufferV3
 	return &playback.BandwidthLimitV3{Kbps: limit.Kbps, Source: playback.BandwidthEstimateObservedRebufferV3, ExpiresAt: limit.ExpiresAt.UTC().Format(time.RFC3339)}, nil
