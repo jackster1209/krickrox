@@ -437,6 +437,14 @@ must use the returned height and reject chunks whose geometry differs.
   4K frame straight to a 300-pixel tile aliases: SSIM 0.94 against the
   software area scale on four 4K frames, where the two-step scale gives 0.999
   and downloads a fraction of the frame.
+
+  On Intel (QSV and VAAPI) `scale_vaapi` also gets `out_chroma_location=left`.
+  A frame that already fits would otherwise pass through unscaled, and
+  downloading the decoder's own surface while the decoder closes crashes
+  Intel's driver (intel/media-driver#2091). The option makes the filter copy
+  every frame. It also has the GPU place chroma to the left when it scales, so
+  on an Intel Arc the color of center- and top-left-sited sources shifted by
+  less than a source pixel. Brightness and left-sited sources did not change.
 - HDR sources are tone mapped in software after scaling, so the tone map
   only handles thumbnail-sized frames, followed by
   `scale=out_range=full:out_color_matrix=bt601`.
@@ -808,6 +816,43 @@ consumer and stores the `intro_fingerprint`, `credits_fingerprint`, and
   of items in it; `fingerprint_format` names the encoding. Each kind owns its
   payload encoding and lives with the feature that consumes it;
   `mediaartifact` stores the bytes without interpreting them.
+- **Packing.** Intro detection stores its payloads packed, at a little under
+  half their size, and adds `+packed:v1` to the format name. Reads through
+  `intromarkers.Repository` return the payload and format as they were before
+  packing. `internal/intromarkers/packed_payload.go` documents the encoding. It
+  is lossless, integer-only, and carries a checksum: a damaged payload reads as
+  a cache miss. Stored rows depend on every byte of it, so a change to the
+  encoding needs a new suffix.
+
+  The upgrade migration schedules one pass in `marker_packing_cursor` up to
+  the highest existing `media_file_id`. After startup,
+  `intromarkers.PackExistingAnalysis` runs on API and integrated servers
+  without reading media or changing markers. Each transaction locks the
+  cursor, pages 64 rows by primary key, and advances or deletes the cursor
+  before yielding. Only `complete` rows with supported intro or credits kinds
+  and formats are converted when the round-trip checked encoder shrinks them,
+  and each update matches the read bytes so a concurrent rewrite wins and
+  existing timestamps stay intact.
+
+  `marker_packing_cursor` persists `rows_scanned`, `rows_packed`, and
+  `payload_bytes_saved` across restarts. Operational logs record those totals
+  after the first committed batch, every minute of work, and on pause, resume,
+  and completion. The worker runs no automatic `VACUUM` and yields 100 ms
+  between batches. If a fingerprint row is busy, the batch rolls back
+  immediately and retries so packing avoids deadlocks with scanner cleanup.
+
+  Before each batch, Silo checks `/config/postgres` on bundled PostgreSQL.
+  `SILO_POSTGRES_STORAGE_PATH` overrides that path or enables proactive checks
+  for external PostgreSQL. When a nested mount sits inside private PGDATA,
+  mount the same filesystem at a separate path Silo can read and point
+  `SILO_POSTGRES_STORAGE_PATH` there. A reading below the smaller of 2 GiB and
+  10% of the volume records a shared pause across primaries with a one-minute
+  deadline on PostgreSQL's clock, and workers reject readings taken before
+  that deadline even after another server resumes. An unreadable path pauses
+  only that worker for a minute, and a PostgreSQL disk-full error rolls back
+  the batch and pauses only that worker for a minute. Once a successful
+  measurement is recorded, the remaining pass requires a monitored API or
+  integrated server.
 
 Status rules, applied by `Artifact.State`:
 
@@ -832,3 +877,7 @@ needs no maintenance window: those binaries keep inserting and upserting on
 the same primary key and get the `intro_fingerprint` and `complete` defaults.
 Their upserts do not reset `status`, so intro detection writes only `complete`
 `intro_fingerprint` rows until no such binary can still be running.
+
+Binaries that predate packing find a format name they do not know on a packed
+row and also read a cache miss, so they analyze the file again and store it
+unpacked. Any build reads unpacked rows.

@@ -427,6 +427,22 @@ func (r *SeasonRepository) GetByID(ctx context.Context, contentID string) (*mode
 	return scanSeason(r.pool.QueryRow(ctx, query, contentID))
 }
 
+// GetByIDs retrieves seasons matching the provided content IDs in a single query.
+func (r *SeasonRepository) GetByIDs(ctx context.Context, contentIDs []string) ([]*models.Season, error) {
+	if len(contentIDs) == 0 {
+		return nil, nil
+	}
+	query := `SELECT ` + seasonColumns + `
+		FROM seasons
+		WHERE content_id = ANY($1::text[])`
+	rows, err := r.pool.Query(ctx, query, contentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("fetching seasons by ids: %w", err)
+	}
+	defer rows.Close()
+	return scanSeasons(rows)
+}
+
 // ListBySeries returns all seasons for a given series, ordered by season number.
 func (r *SeasonRepository) ListBySeries(ctx context.Context, seriesID string) ([]*models.Season, error) {
 	query := `SELECT ` + seasonColumns + `
@@ -516,10 +532,13 @@ func (r *SeasonRepository) UpdateMetadata(ctx context.Context, contentID string,
 	addString(childColumnImdbID, upd.ImdbID)
 	addString(childColumnTmdbID, upd.TmdbID)
 	addString(childColumnTvdbID, upd.TvdbID)
-	if upd.LockedFields != nil {
-		setClauses = append(setClauses, fmt.Sprintf("locked_fields = $%d", argIdx))
-		args = append(args, lockableFields(*upd.LockedFields, seasonLockedColumns, seasonArtworkLocks))
-		argIdx++
+	if upd.changesLocks() {
+		var clause string
+		clause, args = upd.lockedFieldsClause(args, func(fields []int) []int {
+			return lockableFields(fields, seasonLockedColumns, seasonArtworkLocks)
+		})
+		setClauses = append(setClauses, clause)
+		argIdx = len(args) + 1
 	}
 	addInt("season_number", upd.SeasonNumber)
 	addString("air_date", upd.AirDate)

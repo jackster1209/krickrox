@@ -43,6 +43,7 @@ import (
 	"github.com/Silo-Server/silo-server/internal/settingscontract"
 	"github.com/Silo-Server/silo-server/internal/settingsmigrate"
 	subtitleai "github.com/Silo-Server/silo-server/internal/subtitles/ai"
+	"github.com/Silo-Server/silo-server/internal/tv"
 	"github.com/Silo-Server/silo-server/internal/userstore"
 	"github.com/Silo-Server/silo-server/internal/userstore/pgstore"
 )
@@ -159,6 +160,9 @@ type ImpersonationService interface {
 // AdminHandler handles admin-only HTTP endpoints for user management,
 // session listing, unmatched files, and system stats.
 type AdminHandler struct {
+	// TVAccess is told when an account's access group or role changes,
+	// which changes the Live TV allowances its profiles hold. Optional.
+	TVAccess TVAccessNotifier
 	// BaseContext is the server's lifetime context for background work the
 	// handler starts, such as a Jellyfin Web install. Nil means
 	// context.Background().
@@ -224,6 +228,10 @@ type AdminHandler struct {
 	// DirectRevoker, when set, withdraws the direct-connection entry of a login
 	// session that an administrator ends on its own.
 	DirectRevoker DirectRevoker
+	// OnLoginSessionEnded, when set, announces that login sessions of an
+	// account ended while the account stays signed in elsewhere, so every
+	// server ends the media responses those sessions are still being sent.
+	OnLoginSessionEnded func(ctx context.Context, userID int)
 	// ProfileAvatars resolves the avatar on admin profile listings the way
 	// the profile endpoints do. Nil leaves uploaded avatars without a URL.
 	// It also runs an account delete under the avatar lock when avatar storage
@@ -281,6 +289,9 @@ type AdminUserView struct {
 	LibraryIDs                 []int               `json:"library_ids"`
 	MaxPlaybackQuality         *string             `json:"max_playback_quality"`
 	MaxStreams                 *int                `json:"max_streams"`
+	ReservedLiveStreams        int                 `json:"reserved_live_streams"`
+	ConditionalLiveStreams     *int                `json:"conditional_live_streams"`
+	LiveStreamPriority         int                 `json:"live_stream_priority"`
 	MaxTranscodes              *int                `json:"max_transcodes"`
 	MaxRemoteStreamBitrateKbps *int                `json:"-"`
 	MaxLocalStreamBitrateKbps  *int                `json:"-"`
@@ -314,6 +325,7 @@ type EffectivePolicyView struct {
 	LibraryIDs                 []int    `json:"library_ids"`
 	MaxPlaybackQuality         string   `json:"max_playback_quality"`
 	MaxStreams                 int      `json:"max_streams"`
+	ConditionalLiveStreams     int      `json:"conditional_live_streams"`
 	MaxTranscodes              int      `json:"max_transcodes"`
 	MaxRemoteStreamBitrateKbps int      `json:"-"`
 	MaxLocalStreamBitrateKbps  int      `json:"-"`
@@ -351,6 +363,9 @@ func toAdminUserResponse(u *models.User, group *access.GroupPolicy) AdminUserVie
 		LibraryIDs:                 cloneIntSlice(u.LibraryIDs),
 		MaxPlaybackQuality:         normalizedQualityPtr(u.MaxPlaybackQuality),
 		MaxStreams:                 clonePtr(u.MaxStreams),
+		ReservedLiveStreams:        u.ReservedLiveStreams,
+		ConditionalLiveStreams:     clonePtr(u.ConditionalLiveStreams),
+		LiveStreamPriority:         u.LiveStreamPriority,
 		MaxTranscodes:              clonePtr(u.MaxTranscodes),
 		MaxRemoteStreamBitrateKbps: clonePtr(u.MaxRemoteStreamBitrateKbps),
 		MaxLocalStreamBitrateKbps:  clonePtr(u.MaxLocalStreamBitrateKbps),
@@ -370,6 +385,7 @@ func toAdminUserResponse(u *models.User, group *access.GroupPolicy) AdminUserVie
 			LibraryIDs:                 effective.LibraryIDs,
 			MaxPlaybackQuality:         effective.MaxPlaybackQuality,
 			MaxStreams:                 effective.MaxStreams,
+			ConditionalLiveStreams:     effective.ConditionalLiveStreams,
 			MaxTranscodes:              effective.MaxTranscodes,
 			MaxRemoteStreamBitrateKbps: effective.MaxRemoteStreamBitrateKbps,
 			MaxLocalStreamBitrateKbps:  effective.MaxLocalStreamBitrateKbps,
@@ -799,6 +815,13 @@ type UpdateItemMetadataRequest struct {
 	SeasonNumber     *int      `json:"season_number"`
 	EpisodeNumber    *int      `json:"episode_number"`
 	LockedFields     *[]int    `json:"locked_fields"`
+	// LockFields and UnlockFields add and remove single locks. Like
+	// CustomTags, only v2 sets them.
+	LockFields   []int `json:"-"`
+	UnlockFields []int `json:"-"`
+	// CustomTags replaces a movie's or series' custom tags. /api/v1 is
+	// frozen, so only v2 sets it (json:"-").
+	CustomTags *[]string `json:"-"`
 }
 
 // --- Server Settings endpoints ---
@@ -815,6 +838,7 @@ var sensitiveSettingKeys = serversettings.SensitiveSettingKeys
 var machineManagedSettingKeys = map[string]bool{
 	"auth.jwt_secret":                           true,
 	"audiobooks.abs.jwt_secret":                 true,
+	config.StreamSigningKeysSettingKey:          true,
 	chatgpt.CredentialsKey:                      true,
 	plugins.ProvisionRestoreHoldKey:             true,
 	config.AIProvidersSettingKey:                true,
@@ -1036,6 +1060,8 @@ type AdminDeviceSummaryView struct {
 	DeviceID       string                      `json:"device_id"`
 	DeviceName     string                      `json:"device_name"`
 	DevicePlatform string                      `json:"device_platform"`
+	ClientVersion  string                      `json:"client_version"`
+	ClientBuild    string                      `json:"client_build"`
 	OverrideCount  int                         `json:"override_count"`
 	ProfileCount   int                         `json:"profile_count"`
 	Profiles       []adminDeviceProfileSummary `json:"profiles"`
@@ -1049,6 +1075,8 @@ type AdminDeviceDetailView struct {
 	DeviceID       string                       `json:"device_id"`
 	DeviceName     string                       `json:"device_name"`
 	DevicePlatform string                       `json:"device_platform"`
+	ClientVersion  string                       `json:"client_version"`
+	ClientBuild    string                       `json:"client_build"`
 	OverrideCount  int                          `json:"override_count"`
 	ProfileCount   int                          `json:"profile_count"`
 	Profiles       []adminDeviceProfileSummary  `json:"profiles"`
@@ -1176,6 +1204,10 @@ func buildAdminDeviceSummaries(
 			device.DevicePlatform,
 			device.LastSeenAt,
 		)
+		// Every profile's row for a device carries the app it last reported.
+		if current != nil && current.device.ClientVersion == "" {
+			current.device.ClientVersion, current.device.ClientBuild = device.ClientVersion, device.ClientBuild
+		}
 		ensureProfile(current, profileID, device.LastSeenAt)
 	}
 
@@ -1284,10 +1316,6 @@ type updateSettingRequest struct {
 	Value string `json:"value"`
 }
 
-type updateSettingsRequest struct {
-	Values map[string]string `json:"values"`
-}
-
 type updateSettingsResponse struct {
 	// CommittedSnapshot is captured under the settings write lock and never serialized.
 	CommittedSnapshot *AdminSettingsSnapshot `json:"-"`
@@ -1305,6 +1333,9 @@ func (h *AdminHandler) normalizeBatchSetting(
 ) (string, string, error) {
 	if strings.HasPrefix(key, "ratelimit.") {
 		return "", "bad_request", fmt.Errorf("%s is managed by /admin/rate-limits/config", key)
+	}
+	if strings.HasPrefix(key, tv.SettingPrefix) {
+		return "", "bad_request", fmt.Errorf("%s is managed by /admin/tv/settings", key)
 	}
 	normalized, err := config.NormalizeAdminSetting(key, value)
 	if err != nil {
@@ -1385,7 +1416,7 @@ func validateProspectiveAdminSettings(values map[string]string, redisBootstrapAv
 
 var adminSettingDependencyGroups = [][]string{
 	{"auth.access_token_expiry", "auth.refresh_token_expiry"},
-	{"playback.watched_threshold", "playback.min_resume_threshold"},
+	{userstore.WatchedThresholdSettingKey, userstore.MinResumeThresholdSettingKey, userstore.MinResumeUnitSettingKey},
 	{config.PlaybackRoutingRemuxExecutionSettingKey, config.PlaybackRoutingRemuxEgressSettingKey},
 	{config.PlaybackRoutingVideoTranscodeExecutionSettingKey, config.PlaybackRoutingVideoTranscodeEgressSettingKey},
 	{"s3.public_endpoint", "s3.public_bucket"},
@@ -1756,6 +1787,9 @@ func (h *AdminHandler) settingLeadingChecks(key, value string) error {
 	}
 	if strings.HasPrefix(key, "ratelimit.") {
 		return &APIError{Status: http.StatusBadRequest, Code: "bad_request", Message: key + " is managed by /admin/rate-limits/config"}
+	}
+	if strings.HasPrefix(key, tv.SettingPrefix) {
+		return &APIError{Status: http.StatusBadRequest, Code: "bad_request", Message: key + " is managed by /admin/tv/settings"}
 	}
 	return nil
 }

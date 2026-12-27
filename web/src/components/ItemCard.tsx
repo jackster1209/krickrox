@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { memo, useRef } from "react";
 import { numberText, useAppLanguage, useT, type MessageKey, type Translate } from "@/i18n";
 import { Check, Layers } from "lucide-react";
 import ViewTransitionLink from "@/components/ViewTransitionLink";
@@ -8,11 +8,11 @@ import MediaCardArtwork, {
   MEDIA_CARD_TITLE_CLASS,
 } from "@/components/MediaCardArtwork";
 import type { BrowseItem } from "@/api/types";
-import { timeAgo } from "@/lib/timeAgo";
+import { useDateTimeFormat } from "@/hooks/useDateTimeFormat";
+import { useTimeAgo } from "@/hooks/useTimeAgo";
 import MediaItemMenu from "@/components/MediaItemMenu";
 import { homeDismissalForCard } from "@/hooks/queries/homeDismissals";
 import CardOverlays from "@/components/overlays/CardOverlays";
-import CardWatchStatus from "@/components/overlays/CardWatchStatus";
 import { overlayDataFromBrowseItem, type CardOverlayPrefs } from "@/lib/overlays";
 import { buildEpisodeCardLabels } from "@/lib/episodeCardLabels";
 import { formatDate as formatPreferredDate } from "@/lib/datetime";
@@ -153,9 +153,15 @@ function audiobookStatusLabel(t: Translate, item: BrowseItem): string | null {
   return formatRuntime(t, item.runtime);
 }
 
+/** "Added 3 minutes ago", counting up while the card stays on screen. */
+function AddedAgo({ addedAt, fallback }: { addedAt: string; fallback: string }) {
+  return <>{useTimeAgo(addedAt) ?? fallback}</>;
+}
+
 function SortMeta({ item, sortField }: { item: BrowseItem; sortField?: string }) {
-  // "Added 3 minutes ago" comes from a plain helper; follow language changes.
+  // Dates and bitrates come from plain helpers; follow language and format changes.
   useAppLanguage();
+  useDateTimeFormat();
   const t = useT();
   const episodeLabels = buildEpisodeCardLabels(item);
   const defaultLabel = [
@@ -168,10 +174,12 @@ function SortMeta({ item, sortField }: { item: BrowseItem; sortField?: string })
 
   switch (sortField) {
     case "added_at":
-    case "recently_added": {
-      const ago = item.added_at ? timeAgo(item.added_at) : null;
-      return <>{ago ?? restingLabel}</>;
-    }
+    case "recently_added":
+      return item.added_at ? (
+        <AddedAgo addedAt={item.added_at} fallback={restingLabel} />
+      ) : (
+        <>{restingLabel}</>
+      );
     case "title":
       if (episodeLabels) {
         return <>{episodeLabels.episodeCode}</>;
@@ -231,7 +239,9 @@ function SortMeta({ item, sortField }: { item: BrowseItem; sortField?: string })
   }
 }
 
-export default function ItemCard({
+// Memoized: a grid renders again on every row scrolled past and on every live
+// refresh, with a hundred or more cards mounted.
+export default memo(function ItemCard({
   item,
   libraryId,
   sortField,
@@ -311,15 +321,13 @@ export default function ItemCard({
             )}
             {/* Manga cards carry purpose-built status/count chips in both top
                 corners; generic overlays would render underneath them. */}
-            {item.status === "matched" && item.type !== "manga" && overlayPrefs && (
+            {item.status === "matched" && item.type !== "manga" && (
               <CardOverlays
-                data={overlayDataFromBrowseItem(item)}
+                data={overlayPrefs ? overlayDataFromBrowseItem(item) : null}
                 prefs={overlayPrefs}
+                userState={item.user_state}
                 hasProgressBar={listening != null}
               />
-            )}
-            {item.status === "matched" && item.type !== "manga" && (
-              <CardWatchStatus userState={item.user_state} />
             )}
             {listening && (
               <WatchProgressBar percent={(listening.position / listening.duration) * 100} />
@@ -437,4 +445,4 @@ export default function ItemCard({
       </div>
     </div>
   );
-}
+});

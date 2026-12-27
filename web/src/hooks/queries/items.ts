@@ -404,6 +404,7 @@ export interface UpdateItemMetadataRequest {
   studios?: string[];
   networks?: string[];
   countries?: string[];
+  custom_tags?: string[];
   release_date?: string | null;
   first_air_date?: string | null;
   last_air_date?: string | null;
@@ -419,7 +420,9 @@ export interface UpdateItemMetadataRequest {
   tvdb_id?: string;
   season_number?: number;
   episode_number?: number;
-  locked_fields?: number[];
+  /** Locks to add and to remove. The server keeps every other lock. */
+  lock_fields?: number[];
+  unlock_fields?: number[];
 }
 
 const itemMetadataWriteKey = (contentId: string) => ["items", "metadata-write", contentId] as const;
@@ -444,6 +447,7 @@ function applySavedMetadata(current: ItemDetail, updated: ItemDetail): ItemDetai
     studios: updated.studios,
     networks: updated.networks,
     countries: updated.countries,
+    custom_tags: updated.custom_tags,
     release_date: updated.release_date,
     first_air_date: updated.first_air_date,
     last_air_date: updated.last_air_date,
@@ -524,9 +528,9 @@ export function useItemImageWritePending(contentId: string) {
 }
 
 // Whether a write to the item's lock list is still running: a metadata save
-// sends the whole list, an image apply or upload adds its slot's lock, and a
-// Reset to Provider clears it. A lock toggle waits for all three, or its stale
-// list would drop or restore a lock.
+// changes the locks it names, an image apply or upload adds its slot's lock,
+// and a Reset to Provider clears the list. A lock toggle waits for all three,
+// so it flips the lock the finished write left.
 export function useItemLockListWritePending(contentId: string) {
   const metadataWriting = useItemMetadataSavePending(contentId);
   const imageWriting = useItemImageWritePending(contentId);
@@ -848,9 +852,10 @@ function imageErrorMessage(err: unknown, fallback: string) {
 }
 
 // Refreshes every view that shows the item's artwork, and the series' views
-// for a season or episode.
+// for a season or episode. Home reads its rows again only when the refresh
+// signal changes, and the server's event for this edit may have to wait.
 async function invalidateAppliedImage(queryClient: QueryClient, item: ApplyImageItem) {
-  await Promise.all([
+  const refetches = Promise.all([
     queryClient.invalidateQueries({ queryKey: adminKeys.itemImages(item.content_id) }),
     queryClient.invalidateQueries({ queryKey: ["items", "detail", item.content_id] }),
     queryClient.invalidateQueries({
@@ -860,6 +865,10 @@ async function invalidateAppliedImage(queryClient: QueryClient, item: ApplyImage
     queryClient.invalidateQueries({ queryKey: catalogKeys.all }),
     queryClient.invalidateQueries({ queryKey: sectionKeys.all }),
   ]);
+  // The rows are stale by now. The refetches can take a while: one lists the
+  // providers' images.
+  bumpHomeRefreshSignal(queryClient);
+  await refetches;
 
   // Cascade for seasons/episodes to parent series.
   if ((item.type === "season" || item.type === "episode") && item.series_id) {
