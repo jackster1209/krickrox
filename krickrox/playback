@@ -53,6 +53,10 @@ def prepare(tree, base, options):
             # No fallback to a three-way merge, fuzz tool or rejected hunks.
             run(tree, "git", "apply", "--index", "--whitespace=error-all", *flags, "-", input=data.decode())
         patches.append({"name": name, "sha256": digest(data)})
+    if selected:
+        run(tree, sys.executable, "-I", str(ROOT / "krickrox/locales.py"))
+        git(tree, "add", "--", *(f"web/src/locales/{name}" for name in
+                                 ("en.json", "en-XA.json", "ar-XB.json", "keys.ts")))
     markers = ("playback/admin_policy.go", "playback/copy_policy.go",
                "api/handlers/playback_bandwidth_policy.go")
     for n, marker in enumerate(markers):

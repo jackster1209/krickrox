@@ -11,7 +11,11 @@ produces a local binary, source archive and manifest. It has no publication step
 
 The runner reads committed inputs. It verifies the upstream ancestor, exact
 series and SHA-256 checksums, applies each patch with `git apply --check --index`
-then `git apply --index` in a fresh detached worktree, checks the capabilities
+then `git apply --index` in a fresh detached worktree. For profiles with core,
+it adds the precompiled playback policy messages to the generated English and
+pseudo-locale catalogs and extends `MessageKey`. It checks all languages for
+collisions and stops if a key overlaps or the catalog and types disagree.
+Stock keeps Silo's catalogs untouched. The runner checks the capabilities
 and commits the result locally before archiving or building. On failure it
 discards that worktree. An intentional partial profile is for development only.
 The build accepts only full. Hashes detect drift. Review changes to the runner, manifest and patches together.
@@ -116,15 +120,29 @@ down migration destroys policy data. Never use it to turn a feature off.
 2. On a separate repair branch use `git am -3` only to investigate and
    resolve the behavior manually. Keep one reviewed commit per patch. Check
    attempt storage, watch-party preparation, Direct recovery and probe
-   accounting. Regenerate OpenAPI and web types with the Makefile. For locales
-   use a clean silo-translations checkout at the revision matching
-   `.silo-translations` (currently `9db429a97931139c0d8b198ae5137e33254f987e`).
-   Run `npm ci --omit=dev --ignore-scripts` there. Run the applied tree's
-   `python3 krickrox/catalog/catalog.py PATH_TO_CATALOG`, then
-   `make -C PATH_TO_CATALOG generate OUT=ABSOLUTE_DIR VERSION=2026.12.14-9db429a`.
-   Compare the generated web subtree to the applied tree. Keep the original
-   release pin as the base for the overlay. Review every duplicate key before
-   updating the pin. The overlay includes English and generated pseudo locales.
+   accounting. Regenerate OpenAPI and web types with the Makefile.
+   Keep Silo's generated locales and translation pins out of the patches.
+   Patch 010 carries the English policy labels and the web generator's compiled
+   policy entries. The runner combines them offline before committing the tree.
+   The generated files in the release archive need no further processing.
+
+   To refresh policy text or check a generator change, use a clean public
+   silo-translations checkout at the version in `.silo-translations` and run
+   `npm ci --omit=dev --ignore-scripts` there. From the source with 010 applied,
+   use the following commands with absolute paths to that checkout and a new
+   output directory. The catalog helper changes the disposable checkout.
+
+   ```sh
+   python3 krickrox/catalog/catalog.py "$CATALOG"
+   NODE_OPTIONS=--max-old-space-size=6144 make -C "$CATALOG" generate OUT="$OUT" \
+     VERSION="$(sed -n 's/^version=//p' .silo-translations)"
+   python3 krickrox/locales.py --extract "$OUT/web/web/src/locales"
+   ```
+
+   Include the refreshed fragments from `krickrox/catalog/generated/` in 010.
+   Run `python3 -B -m unittest discover -s krickrox -p test_locales.py` and
+   compare the freshly prepared `web/src/locales/` with `$OUT/web/web/src/locales/`
+   using `diff -r`. Review any format or key conflict before proceeding.
 3. Export each affected commit using `git format-patch -1 --full-index --binary
    --no-signature --stdout COMMIT` and review all headers and assets. From
    krickrox/patches run `sha256sum $(cat series) > SHA256SUMS` after review.

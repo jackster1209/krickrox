@@ -28,21 +28,20 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  internal/settingscontract/strictjson.go       |   4 +
  krickrox/catalog/catalog.py                   |  25 +
  krickrox/catalog/en.json                      |  53 ++
+ krickrox/catalog/generated/ar-XB.json        | 308 +++++++
+ krickrox/catalog/generated/en-XA.json        | 308 +++++++
+ krickrox/catalog/generated/en.json           | 308 +++++++
  .../sql/20261214022924_playback_policy.sql    |  17 +
  scripts/ci/db-contracts.txt                   |   5 +
  web/src/api/v2/operations.ts                  |   3 +
  web/src/api/v2/schema.ts                      | 486 +++++++++++
  .../components/admin/PlaybackPolicy.test.tsx  |  68 ++
  web/src/components/admin/PlaybackPolicy.tsx   | 360 ++++++++
- web/src/locales/ar-XB.json                    | 306 +++++++
- web/src/locales/en-XA.json                    | 306 +++++++
- web/src/locales/en.json                       | 306 +++++++
- web/src/locales/keys.ts                       |  53 +-
  web/src/pages/AdminDevices.tsx                |   2 +
  web/src/pages/AdminUserDetail.tsx             |   2 +
  .../pages/admin-insights/LiveActivityTab.tsx  |   2 +
  .../pages/adminDevices/DeviceDetailPanel.tsx  |   2 +
- 37 files changed, 3774 insertions(+), 11 deletions(-)
+ 36 files changed, 3728 insertions(+), 10 deletions(-)
  create mode 100644 internal/api/handlers/playback_policy.go
  create mode 100644 internal/api/handlers/playback_policy_test.go
  create mode 100644 internal/apiv2/admin_playback_policy.go
@@ -55,6 +54,9 @@ Subject: [PATCH] Store revisioned playback policy and expose acting-admin
  create mode 100644 internal/playback/policy_hevc.go
  create mode 100644 krickrox/catalog/catalog.py
  create mode 100644 krickrox/catalog/en.json
+ create mode 100644 krickrox/catalog/generated/ar-XB.json
+ create mode 100644 krickrox/catalog/generated/en-XA.json
+ create mode 100644 krickrox/catalog/generated/en.json
  create mode 100644 migrations/sql/20261214022924_playback_policy.sql
  create mode 100644 web/src/components/admin/PlaybackPolicy.test.tsx
  create mode 100644 web/src/components/admin/PlaybackPolicy.tsx
@@ -3214,15 +3216,13 @@ index 0000000000000000000000000000000000000000..0607ff404ce7d373c00383b4cd06351b
 +    </details>
 +  );
 +}
-diff --git a/web/src/locales/ar-XB.json b/web/src/locales/ar-XB.json
-index ad72528a214cd2bf149b7a70ee4763a5cc165e29..916faf45153469697a4e7ae647e628ef6f5feab9 100644
---- a/web/src/locales/ar-XB.json
-+++ b/web/src/locales/ar-XB.json
-@@ -172854,5 +172854,311 @@
-       "type": 0,
-       "value": "\u200F\u202Ethe host\u202C"
-     }
-+  ],
+diff --git a/krickrox/catalog/generated/ar-XB.json b/krickrox/catalog/generated/ar-XB.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ae5aac8c893a7e32775d9234c620486d4ab529e
+--- /dev/null
++++ b/krickrox/catalog/generated/ar-XB.json
+@@ -0,0 +1,308 @@
++{
 +  "web.admin.playbackPolicy.unavailable": [
 +    {
 +      "type": 0,
@@ -3528,17 +3528,15 @@ index ad72528a214cd2bf149b7a70ee4763a5cc165e29..916faf45153469697a4e7ae647e628ef
 +      "type": 0,
 +      "value": "\u200F\u202EDecoder evidence\u202C"
 +    }
-   ]
- }
-diff --git a/web/src/locales/en-XA.json b/web/src/locales/en-XA.json
-index 8366d7c1be86f5d2fa9865f1311c9612524b15c6..8f843e1afe1f74991734d461656be5b8e3b81b25 100644
---- a/web/src/locales/en-XA.json
-+++ b/web/src/locales/en-XA.json
-@@ -178782,5 +178782,311 @@
-       "type": 0,
-       "value": "⟦ţĥé ĥöšţ~~~~⟧"
-     }
-+  ],
++  ]
++}
+diff --git a/krickrox/catalog/generated/en-XA.json b/krickrox/catalog/generated/en-XA.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..78272270a57b233a047bb3818955b4c941139402
+--- /dev/null
++++ b/krickrox/catalog/generated/en-XA.json
+@@ -0,0 +1,308 @@
++{
 +  "web.admin.playbackPolicy.unavailable": [
 +    {
 +      "type": 0,
@@ -3844,17 +3842,15 @@ index 8366d7c1be86f5d2fa9865f1311c9612524b15c6..8f843e1afe1f74991734d461656be5b8
 +      "type": 0,
 +      "value": "⟦Đéçöđéŕ éṽîđéñçé~~~~~~~⟧"
 +    }
-   ]
- }
-diff --git a/web/src/locales/en.json b/web/src/locales/en.json
-index 66202e11063c9ff969694b28bc9c492419d48adc..b64d70187caf3014df8dd38b6fa8ca2a83ca1b1e 100644
---- a/web/src/locales/en.json
-+++ b/web/src/locales/en.json
-@@ -164870,5 +164870,311 @@
-       "type": 0,
-       "value": "the host"
-     }
-+  ],
++  ]
++}
+diff --git a/krickrox/catalog/generated/en.json b/krickrox/catalog/generated/en.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..15ce7c6970a66c4a6f00d6912d964cd881a11654
+--- /dev/null
++++ b/krickrox/catalog/generated/en.json
+@@ -0,0 +1,308 @@
++{
 +  "web.admin.playbackPolicy.unavailable": [
 +    {
 +      "type": 0,
@@ -4160,72 +4156,8 @@ index 66202e11063c9ff969694b28bc9c492419d48adc..b64d70187caf3014df8dd38b6fa8ca2a
 +      "type": 0,
 +      "value": "Decoder evidence"
 +    }
-   ]
- }
-diff --git a/web/src/locales/keys.ts b/web/src/locales/keys.ts
-index 5f4ab0538263fd9f6d618b5e45d81f1990327ae9..86b991d7074792a0d3b1360f6e81977af8f69041 100644
---- a/web/src/locales/keys.ts
-+++ b/web/src/locales/keys.ts
-@@ -17555,7 +17555,58 @@ export type MessageKey =
-   | "web.watchTogether.voting.open"
-   | "web.watchTogether.voting.playForEveryone"
-   | "web.watchTogether.voting.ranked"
--  | "web.watchTogether.voting.theHost";
-+  | "web.watchTogether.voting.theHost"
-+  | "web.admin.playbackPolicy.unavailable"
-+  | "web.admin.playbackPolicy.title"
-+  | "web.admin.playbackPolicy.global"
-+  | "web.admin.playbackPolicy.account"
-+  | "web.admin.playbackPolicy.device"
-+  | "web.admin.playbackPolicy.upstream"
-+  | "web.admin.playbackPolicy.network"
-+  | "web.admin.playbackPolicy.hevc"
-+  | "web.admin.playbackPolicy.level"
-+  | "web.admin.playbackPolicy.decoderRate"
-+  | "web.admin.playbackPolicy.levelRate"
-+  | "web.admin.playbackPolicy.warning"
-+  | "web.admin.playbackPolicy.scopeHint"
-+  | "web.admin.playbackPolicy.automatic"
-+  | "web.admin.playbackPolicy.advisory"
-+  | "web.admin.playbackPolicy.disabled"
-+  | "web.admin.playbackPolicy.reported"
-+  | "web.admin.playbackPolicy.override"
-+  | "web.admin.playbackPolicy.unlimited"
-+  | "web.admin.playbackPolicy.inherit"
-+  | "web.admin.playbackPolicy.inherited"
-+  | "web.admin.playbackPolicy.effective"
-+  | "web.admin.playbackPolicy.save"
-+  | "web.admin.playbackPolicy.reset"
-+  | "web.admin.playbackPolicy.error"
-+  | "web.admin.playbackPolicy.load"
-+  | "web.admin.playbackPolicy.reload"
-+  | "web.admin.playbackPolicy.saved"
-+  | "web.admin.playbackPolicy.range"
-+  | "web.admin.playbackPolicy.registration"
-+  | "web.admin.playbackPolicy.revision"
-+  | "web.admin.playbackPolicy.raw"
-+  | "web.admin.playbackPolicy.stored"
-+  | "web.admin.playbackPolicy.learned"
-+  | "web.admin.playbackPolicy.budget"
-+  | "web.admin.playbackPolicy.caps"
-+  | "web.admin.playbackPolicy.quality"
-+  | "web.admin.playbackPolicy.files"
-+  | "web.admin.playbackPolicy.source"
-+  | "web.admin.playbackPolicy.decoder"
-+  | "web.admin.playbackPolicy.levelBounds"
-+  | "web.admin.playbackPolicy.hdr"
-+  | "web.admin.playbackPolicy.route"
-+  | "web.admin.playbackPolicy.copy"
-+  | "web.admin.playbackPolicy.encode"
-+  | "web.admin.playbackPolicy.adaptation"
-+  | "web.admin.playbackPolicy.operation"
-+  | "web.admin.playbackPolicy.ignored"
-+  | "web.admin.playbackPolicy.unknown"
-+  | "web.admin.playbackPolicy.unregistered"
-+  | "web.admin.playbackPolicy.evidence";
- 
- export interface AppLocale {
-   tag: string;
++  ]
++}
 diff --git a/web/src/pages/AdminDevices.tsx b/web/src/pages/AdminDevices.tsx
 index c5deff9bdb040a81843d33cb10d68dc12ca1060b..75e262bf996b04e0a8bf19ec3587725b8391f820 100644
 --- a/web/src/pages/AdminDevices.tsx
