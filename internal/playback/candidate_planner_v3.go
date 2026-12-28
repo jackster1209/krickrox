@@ -32,6 +32,9 @@ const (
 	// the original file, so it comes first.
 	candidateSurroundBitstreamV3 candidateRouteV3 = iota
 	candidateOriginalV3
+	// Rank the web player's preferred native remuxes before the managed
+	// original, and both before the remaining remuxes and any DV strip.
+	candidateWebHDRV3
 	candidateRemuxV3
 	candidateTranscodeV3
 )
@@ -43,7 +46,7 @@ const (
 	candidateClientHDR10V3
 	candidateServerDV81V3
 	candidateCopyV3
-	candidateDV8BaseLayerV3
+	candidateDVBaseLayerV3
 	candidateClientManagedV3
 	candidateServerStripV3
 	candidateEncodeHEVCV3
@@ -300,7 +303,7 @@ func (p *candidatePlannerV3) planAudioOnly() PlannerResultV3 {
 	convert := forced || !deliverySupportsPlanV3(request, DeliveryClassProgressiveV3, remux)
 	candidates := []candidateV3{{route: candidateRemuxV3, delivery: candidateProgressiveV3, audio: audioOpV3(convert)}}
 	if audioOK && !capExceeded && containsFoldV3(request.Capabilities.Containers, source.Container) &&
-		(audioSelectionUsesContainerDefaultV3(p.file, p.input.AudioTrackIndex) || clientSelectsOriginalAudioTrackV3(request)) {
+		originalPlaysAudioV3(p.file, p.source, p.input.AudioTrackIndex, request) {
 		candidates = append(candidates, candidateV3{route: candidateOriginalV3})
 	}
 	sortCandidatesV3(candidates)

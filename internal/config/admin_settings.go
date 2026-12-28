@@ -10,18 +10,20 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Silo-Server/silo-server/internal/ai/reasoning"
+	"github.com/Silo-Server/silo-server/internal/cronspec"
 	"github.com/Silo-Server/silo-server/internal/lang"
 	"github.com/Silo-Server/silo-server/internal/models"
 	"github.com/Silo-Server/silo-server/internal/playback"
 	"github.com/Silo-Server/silo-server/internal/settingscontract"
+	"github.com/Silo-Server/silo-server/internal/userstore"
 	redisv9 "github.com/redis/go-redis/v9"
-	"github.com/robfig/cron/v3"
 )
 
 // Direct connection settings control the readiness self-check and the API host's
@@ -39,6 +41,18 @@ const (
 const (
 	cloudflareURLMode                  = "cloudflare_token"
 	playbackSegmentRetentionSettingKey = "playback.segment_retention_seconds"
+)
+
+// WatchCompanionEnabledSettingKey is the server switch of the Watch Companion.
+const WatchCompanionEnabledSettingKey = "watch_companion.enabled"
+
+// The Watch Companion's own text model, asked at the shared text provider. An
+// empty model uses the shared model with its effort and tier, and leaves the
+// companion's effort and tier unread.
+const (
+	WatchCompanionChatModelSettingKey       = "watch_companion.chat_model"
+	WatchCompanionReasoningEffortSettingKey = "watch_companion.reasoning_effort"
+	WatchCompanionServiceTierSettingKey     = "watch_companion.service_tier"
 )
 
 // ChapterThumbnailSoftwareToneMapSettingKey lets chapter thumbnail extraction
@@ -175,11 +189,11 @@ func PlaybackTranscodePreset(raw string) string {
 }
 
 // JellyfinCompatAddressStreamGrantSettingKey turns on the Jellyfin API's
-// address-only stream grant: a static video stream that carries no credential
+// address-only stream grant: a static video or subtitle stream without a credential
 // is served as the owner of a live PlaybackInfo negotiation made from the same
 // client address. Anyone sharing that address (household or carrier NAT, a VPN
 // exit, a proxy that collapses clients to one address) who knows the item and
-// source IDs can then stream the file. The Jellyfin API reads it live on each
+// source IDs can then stream the file or read its subtitles. The Jellyfin API reads it live on each
 // request that reaches that grant.
 const JellyfinCompatAddressStreamGrantSettingKey = "jellyfin_compat.address_stream_grant_enabled"
 
@@ -192,6 +206,12 @@ const DefaultJellyfinCompatAddressStreamGrantEnabled = false
 // stored alongside server settings for durability but must not be exposed or
 // edited through the administrator settings API.
 const ArtworkStorageReconcileCheckpointKey = "s3.public_storage_reconcile_checkpoint"
+
+// StreamSigningKeysSettingKey holds the core's Ed25519 stream token keys,
+// private halves included (internal/auth). It is machine-managed and
+// encrypted, and no configuration reader loads it: only the API servers'
+// token service reads it, by name.
+const StreamSigningKeysSettingKey = "auth.stream_signing_keys"
 
 // StorageTransitionTargetKey holds the machine-managed staged transition and
 // its post-restart recovery status.
@@ -229,6 +249,15 @@ const MetadataPersonRefreshPerMinuteSettingKey = "metadata.person_refresh_per_mi
 const (
 	MetadataFallbackLanguageSettingKey = "metadata.fallback_language"
 	MetadataFallbackOriginal           = "original"
+)
+
+// MetadataSavedLanguagesSettingKey is the languages a refresh saves the
+// providers' titles and descriptions in, beyond those of the item's libraries,
+// for profiles that read another language: empty for none, MetadataSavedLanguagesAll,
+// or language tags separated by commas.
+const (
+	MetadataSavedLanguagesSettingKey = "metadata.saved_languages"
+	MetadataSavedLanguagesAll        = "all"
 )
 
 // PreviewImageWidthSettingKey is the width of the preview images the server
@@ -273,6 +302,10 @@ const (
 	// BackupEnabledSettingKey turns the nightly backup on. "Back up now" works
 	// either way.
 	BackupEnabledSettingKey = "backup.enabled"
+	// BackupBeforeUpgradeSettingKey takes a database backup before startup
+	// migrations. It is read before the new release's settings exist, from
+	// the rows the previous release left.
+	BackupBeforeUpgradeSettingKey = "backup.before_upgrade"
 	// BackupTimeSettingKey is the server-local HH:MM the nightly backup starts.
 	BackupTimeSettingKey = "backup.time"
 	// BackupKeepSettingKey is how many nightly and manual backups rotation
@@ -458,7 +491,7 @@ const ServerSettingsMutationLock = "silo:server_settings:mutation"
 //
 //nolint:goconst
 var adminSettingDefaults = map[string]string{
-	DirectConnectionsEnabledSettingKey:     "false",
+	DirectConnectionsEnabledSettingKey:     "true",
 	DirectConnectionsPortMappingSettingKey: "true",
 	DirectConnectionsSTUNServersSettingKey: "stun.cloudflare.com:3478,stun.l.google.com:19302",
 	"auth.access_token_expiry":             "8h",
@@ -525,6 +558,7 @@ var adminSettingDefaults = map[string]string{
 	// Background person metadata lookups per API node per minute.
 	MetadataPersonRefreshPerMinuteSettingKey: "120",
 	MetadataFallbackLanguageSettingKey:       "en",
+	MetadataSavedLanguagesSettingKey:         "",
 
 	"playback.ffmpeg_path":                           "",
 	playbackTranscodeDirSettingKey:                   DefaultTranscodeDir,
@@ -556,8 +590,10 @@ var adminSettingDefaults = map[string]string{
 	CatalogShowUnavailableEpisodesSettingKey:         "true",
 	AccessUnratedContentSettingKey:                   AccessUnratedContentHide,
 	CatalogExtraRatingSourcesSettingKey:              "",
-	"playback.watched_threshold":                     "90",
-	"playback.min_resume_threshold":                  "5",
+	userstore.WatchedThresholdSettingKey:             "90",
+	userstore.MinResumeThresholdSettingKey:           "5",
+	userstore.MinResumeUnitSettingKey:                userstore.MinResumeUnitPercent,
+	userstore.MinResumeMinutesSettingKey:             strconv.Itoa(userstore.DefaultMinResumeMinutes),
 	Allow4KTranscodeSettingKey:                       "true",
 	playback.TranscodeThrottleEnabledSettingKey:      strconv.FormatBool(playback.DefaultTranscodeThrottleEnabled),
 	playback.TranscodeThrottleSecondsSettingKey:      strconv.Itoa(playback.DefaultTranscodeThrottleSeconds),
@@ -584,25 +620,29 @@ var adminSettingDefaults = map[string]string{
 	"recommendations.taste_decay_half_life_days": "180",
 	"recommendations.diversity_lambda":           "0.7",
 
-	"ai.auth_mode":                        "api_key",
-	"ai.reasoning_effort":                 "",
-	AIServiceTierSettingKey:               "",
-	"ai.chat_model":                       "gpt-6-luna",
-	"ai.asr_model":                        "whisper-1",
-	"ai.max_concurrent_jobs":              "2",
-	"subtitle_ai.enabled":                 "false",
-	"subtitle_ai.transcribe_enabled":      "false",
-	"subtitle_ai.batch_size":              "40",
-	"subtitle_ai.context_neighbors":       "2",
-	"subtitle_ai.asr_chunk_seconds":       "600",
-	"subtitle_ai.live_asr_chunk_seconds":  "30",
-	"subtitle_ai.transcribe_quota_jobs":   "0",
-	"subtitle_ai.transcribe_quota_period": "day",
-	"subtitles.auto_sync":                 "true",
-	"subtitles.sync_execution":            "prefer_transcode_nodes",
-	"subtitles.sync_node_capacity":        "1",
-	"metadata_ai.enabled":                 "false",
-	"metadata_ai.on_view":                 "off",
+	"ai.auth_mode":                          "api_key",
+	"ai.reasoning_effort":                   "",
+	AIServiceTierSettingKey:                 "",
+	"ai.chat_model":                         "gpt-6-luna",
+	"ai.asr_model":                          "whisper-1",
+	"ai.max_concurrent_jobs":                "2",
+	"subtitle_ai.enabled":                   "false",
+	"subtitle_ai.transcribe_enabled":        "false",
+	"subtitle_ai.batch_size":                "40",
+	"subtitle_ai.context_neighbors":         "2",
+	"subtitle_ai.asr_chunk_seconds":         "600",
+	"subtitle_ai.live_asr_chunk_seconds":    "30",
+	"subtitle_ai.transcribe_quota_jobs":     "0",
+	"subtitle_ai.transcribe_quota_period":   "day",
+	"subtitles.auto_sync":                   "true",
+	"subtitles.sync_execution":              "prefer_transcode_nodes",
+	"subtitles.sync_node_capacity":          "1",
+	"metadata_ai.enabled":                   "false",
+	"metadata_ai.on_view":                   "off",
+	WatchCompanionEnabledSettingKey:         "false",
+	WatchCompanionChatModelSettingKey:       "",
+	WatchCompanionReasoningEffortSettingKey: "",
+	WatchCompanionServiceTierSettingKey:     "",
 
 	"download.enabled":                       "false",
 	"download.server_bandwidth_mbps":         "0",
@@ -687,6 +727,7 @@ var adminSettingDefaults = map[string]string{
 	PlaybackBandwidthProbeMaxAgeDaysSettingKey: strconv.Itoa(DefaultBandwidthProbeMaxAgeDays),
 
 	BackupEnabledSettingKey:                  "true",
+	BackupBeforeUpgradeSettingKey:            "true",
 	BackupTimeSettingKey:                     DefaultBackupTime,
 	BackupKeepSettingKey:                     strconv.Itoa(DefaultBackupKeep),
 	BackupIncludeIntroFingerprintsSettingKey: "false",
@@ -787,6 +828,26 @@ func AdminSettingEnabled(key, stored string) bool {
 	return strings.EqualFold(value, "true")
 }
 
+// normalizeSavedLanguages sorts the languages and drops repeats.
+func normalizeSavedLanguages(key, value string) (string, error) {
+	if strings.EqualFold(value, MetadataSavedLanguagesAll) {
+		return MetadataSavedLanguagesAll, nil
+	}
+	var languages []string
+	for part := range strings.SplitSeq(value, ",") {
+		if strings.TrimSpace(part) == "" {
+			continue
+		}
+		tag, ok := settingscontract.NormalizeLanguageTag(part)
+		if !ok || strings.HasPrefix(tag, "x-") {
+			return "", fmt.Errorf("%s must be empty, %q, or language tags such as es,ar,pt-BR", key, MetadataSavedLanguagesAll)
+		}
+		languages = append(languages, tag)
+	}
+	slices.Sort(languages)
+	return strings.Join(slices.Compact(languages), ","), nil
+}
+
 func applyLegacyAdminSettingFallback(effective, stored map[string]string, canonical, legacy string) {
 	if stored[canonical] != "" {
 		return
@@ -838,7 +899,7 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 		PlaybackTranscodeSoftwareToneMapSettingKey, CatalogScopeVersionsToLibrarySettingKey, CatalogShowUnavailableEpisodesSettingKey,
 		Allow4KTranscodeSettingKey, playback.TranscodeThrottleEnabledSettingKey, "audiobookshelf_compat.enabled",
 		"jellyfin_compat.enabled", "jellyfin_compat.web_enabled", JellyfinCompatAddressStreamGrantSettingKey, "recommendations.enabled",
-		"subtitle_ai.enabled", "subtitle_ai.transcribe_enabled", "metadata_ai.enabled", "subtitles.auto_sync",
+		"subtitle_ai.enabled", "subtitle_ai.transcribe_enabled", "metadata_ai.enabled", WatchCompanionEnabledSettingKey, "subtitles.auto_sync",
 		"download.enabled", "download.transcode_enabled", DownloadLocalTranscodeFallbackSettingKey,
 		"email.enabled", "signup.enabled", "password_reset.self_service_enabled", SetupCompletedSettingKey,
 		"scanner.empty_trash_after_scan", "scanner.realtime_monitoring", "matcher.enable_tv_series_root_queue",
@@ -855,10 +916,12 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 		"s3.public_path_style", "s3.private_path_style", "s3.user_db_path_style",
 		AuthLocalPasswordLoginSettingKey, AuthAppKeySignInSettingKey, AuthEmailAutoMatchSettingKey, AuthUserAPIKeysSettingKey, ServerLANDiscoverySettingKey,
 		AuthPasswordRequireUppercaseSettingKey, AuthPasswordRequireSpecialSettingKey,
-		BackupEnabledSettingKey, BackupIncludeIntroFingerprintsSettingKey, BackupIncludeSubtitlesSettingKey,
+		BackupEnabledSettingKey, BackupBeforeUpgradeSettingKey, BackupIncludeIntroFingerprintsSettingKey, BackupIncludeSubtitlesSettingKey,
 		BackupS3PathStyleSettingKey:
 		return normalizeAdminBool(key, value)
 
+	case MetadataSavedLanguagesSettingKey:
+		return normalizeSavedLanguages(key, value)
 	case BackupTimeSettingKey:
 		hour, minute, ok := ParseBackupTime(value)
 		if !ok {
@@ -939,10 +1002,14 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 	// shares the per-server worker range.
 	case "playback.trickplay_workers", "playback.trickplay_node_capacity":
 		return normalizeAdminInt(key, value, 1, 64)
-	case "playback.watched_threshold":
+	case userstore.WatchedThresholdSettingKey:
 		return normalizeAdminInt(key, value, 1, 100)
-	case "playback.min_resume_threshold":
+	case userstore.MinResumeThresholdSettingKey:
 		return normalizeAdminInt(key, value, 1, 99)
+	case userstore.MinResumeUnitSettingKey:
+		return normalizeAdminEnum(key, value, userstore.MinResumeUnitPercent, userstore.MinResumeUnitMinutes)
+	case userstore.MinResumeMinutesSettingKey:
+		return normalizeAdminInt(key, value, 1, 60)
 	case playback.TranscodeThrottleSecondsSettingKey:
 		return normalizeAdminInt(key, value, 60, 86400)
 	case playback.PausedSessionTimeoutSettingKey:
@@ -1075,9 +1142,9 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 		return "", fmt.Errorf("%s must be a two-letter ISO 639-1 code or %q", key, MetadataFallbackOriginal)
 	case "ai.auth_mode":
 		return normalizeAdminEnum(key, value, "api_key", aiAuthModeChatGPT)
-	case "ai.reasoning_effort":
+	case "ai.reasoning_effort", WatchCompanionReasoningEffortSettingKey:
 		return normalizeAdminEnum(key, value, "", "none", "minimal", "low", "medium", "high", "xhigh", "max")
-	case AIServiceTierSettingKey:
+	case AIServiceTierSettingKey, WatchCompanionServiceTierSettingKey:
 		return normalizeAdminEnum(key, value, "", "priority", "ultrafast")
 	case "subtitle_ai.transcribe_quota_period":
 		return normalizeAdminEnum(key, value, "day", "week", "month")
@@ -1096,7 +1163,7 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 
 	case "recommendations.embeddings_cron", "recommendations.taste_profiles_cron",
 		"recommendations.cowatch_cron", "recommendations.recommendations_cron":
-		if _, err := cron.ParseStandard(value); err != nil {
+		if _, err := cronspec.Standard.Parse(value); err != nil {
 			return "", fmt.Errorf("%s must be a valid five-field cron expression: %w", key, err)
 		}
 		return value, nil
@@ -1107,7 +1174,7 @@ func NormalizeAdminSetting(key, raw string) (string, error) {
 	case legacyEmbeddingURLSetting, legacyEmbeddingTokenSetting, legacyOpenAIEmbeddingModel,
 		legacyOpenAIEmbeddingToken, legacyEmbeddingProviderSetting:
 		return "", fmt.Errorf("%s was replaced by AI providers; choose the embedding provider on Recommendations", key)
-	case AITextProviderSettingKey, AISpeechProviderSettingKey, EmbeddingProviderSettingKey:
+	case AITextProviderSettingKey, AISpeechProviderSettingKey, EmbeddingProviderSettingKey, WatchCompanionChatModelSettingKey:
 		return value, nil
 
 	case "server.public_url", "jellyfin_compat.public_url",
@@ -1215,15 +1282,22 @@ func ValidateAdminSettingsWithCapabilities(values map[string]string, capabilitie
 		return fmt.Errorf("auth.refresh_token_expiry must be greater than or equal to auth.access_token_expiry")
 	}
 
-	if watched, _ := strconv.Atoi(EffectiveAdminSettings(values)["playback.watched_threshold"]); watched > 0 {
-		if resume, _ := strconv.Atoi(EffectiveAdminSettings(values)["playback.min_resume_threshold"]); resume >= watched {
+	effective := EffectiveAdminSettings(values)
+	// A fixed time into playback has no percentage to compare.
+	if watched, _ := strconv.Atoi(effective[userstore.WatchedThresholdSettingKey]); watched > 0 &&
+		effective[userstore.MinResumeUnitSettingKey] != userstore.MinResumeUnitMinutes {
+		if resume, _ := strconv.Atoi(effective[userstore.MinResumeThresholdSettingKey]); resume >= watched {
 			return fmt.Errorf("playback.min_resume_threshold must be less than playback.watched_threshold")
 		}
 	}
 
-	effective := EffectiveAdminSettings(values)
 	if err := reasoning.Validate(effective["ai.chat_model"], effective["ai.reasoning_effort"]); err != nil {
 		return err
+	}
+	if model := effective[WatchCompanionChatModelSettingKey]; model != "" {
+		if err := reasoning.Validate(model, effective[WatchCompanionReasoningEffortSettingKey]); err != nil {
+			return fmt.Errorf("watch companion: %w", err)
+		}
 	}
 	if err := ValidateAIProviderBindings(effective); err != nil {
 		return err
