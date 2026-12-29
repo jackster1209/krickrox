@@ -1,6 +1,5 @@
 import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 
-import wordmark from "@/assets/setup/silo-wordmark.svg";
 import { SiloBrand } from "@/components/SiloBrand";
 import { AuthLanguagePicker } from "@/components/auth/AuthLanguagePicker";
 import { Button } from "@/components/ui/button";
@@ -35,7 +34,7 @@ export function SetupPage({
   return (
     <div className="setup-page" data-step={scene}>
       <header className="setup-top">
-        <SiloBrand className="setup-brand" silo={wordmark} />
+        <SiloBrand className="setup-brand" />
         {step ? (
           <ol className="setup-progress" aria-label={t("web.setup.progress.label")}>
             {STEPS.map((entry, index) => (
