@@ -35,6 +35,16 @@ export GIT_AUTHOR_EMAIL=build@krickrox.invalid GIT_COMMITTER_EMAIL=build@krickro
 export GIT_AUTHOR_DATE="$(git show -s --format=%cI "$UPSTREAM_REV")"
 export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
 if ! git merge-base --is-ancestor "$UPSTREAM_REV" "$FORK_SHA"; then
+  # Retire only the old inline wordmark in this disposable checkout.
+  # Standalone builds still use it. The new setup header is branded below.
+  wizard=web/src/pages/SetupWizard.tsx
+  if [[ "$(git rev-parse "$FORK_SHA:$wizard")" != 02e3d7cf5563ab238a74f42ca353a6295b4227a9 ||
+        "$(git rev-parse "$fork_upstream:$wizard")" != 27f06bb3975b86b29c6b8163412858438b5c2488 ]]; then
+    echo "::error::Legacy setup branding changed. Review the wizard integration."
+    exit 1
+  fi
+  git restore --source="$fork_upstream" --staged --worktree -- "$wizard"
+  git -c commit.gpgSign=false commit -qm "Retire legacy setup wordmark before upstream integration"
   if ! git merge --no-commit --no-ff "$UPSTREAM_REV"; then
     git diff --name-only --diff-filter=U
     echo "::error::Upstream merge conflicts with KrickRox. Refresh on a separate branch; latest did not move."
@@ -61,6 +71,16 @@ patched="$(jq -er .commit "$out/source.json")"
 git checkout -q --detach "$patched"
 git apply --check --index --whitespace=error-all "$control/source-offer.patch"
 git apply --index --whitespace=error-all "$control/source-offer.patch"
+# Exclude the reserved setup wordmark and logo cap from source without
+# embedding the artwork in a deletion patch. Review any replacement first.
+wordmark=web/src/assets/setup/silo-wordmark.svg
+cap=web/src/assets/setup/light-top.webp
+if [[ "$(git rev-parse ":$wordmark")" != e48ae90327167a005b117ce460a1df19164c01b3 ||
+      "$(git rev-parse ":$cap")" != 9d4c79000d9d443ea099c5e91c461427c4c1a02b ]]; then
+  echo "::error::Unexpected upstream setup artwork. Review setup branding."
+  exit 1
+fi
+git rm -q -- "$wordmark" "$cap"
 ffmpeg_version="$(sed -nE 's/^ARG SILO_FFMPEG_VERSION=([0-9A-Za-z_.-]+)$/\1/p' Dockerfile)"
 [[ "$ffmpeg_version" =~ ^[0-9][0-9A-Za-z_.-]+$ ]]
 test -n "$(git ls-remote https://github.com/Silo-Server/silo-ffmpeg.git "refs/tags/v$ffmpeg_version")"
