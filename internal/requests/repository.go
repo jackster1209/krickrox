@@ -715,15 +715,15 @@ func (r *Repository) SetExternalIDs(ctx context.Context, id string, tvdbID int, 
 
 func (r *Repository) ListMine(ctx context.Context, userID int, filter ListFilter) ([]*Request, error) {
 	sqlText, args := buildRequestListSQL("requested_by_user_id = $1", []any{userID}, filter)
-	return r.listRequests(ctx, sqlText, args)
+	return r.listRequests(ctx, sqlText, args, false)
 }
 
 func (r *Repository) ListAdmin(ctx context.Context, filter ListFilter) ([]*Request, error) {
 	sqlText, args := buildRequestListSQL("true", nil, filter)
-	return r.listRequests(ctx, sqlText, args)
+	return r.listRequests(ctx, sqlText, args, splitView(filter.View))
 }
 
-func (r *Repository) listRequests(ctx context.Context, sqlText string, args []any) ([]*Request, error) {
+func (r *Repository) listRequests(ctx context.Context, sqlText string, args []any, split bool) ([]*Request, error) {
 	rows, err := r.pool.Query(ctx, sqlText, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list requests: %w", err)
@@ -731,7 +731,7 @@ func (r *Repository) listRequests(ctx context.Context, sqlText string, args []an
 	defer rows.Close()
 	var out []*Request
 	for rows.Next() {
-		req, err := scanRequest(rows)
+		req, err := scanRequestFields(rows, split)
 		if err != nil {
 			return nil, err
 		}
@@ -1559,6 +1559,14 @@ func (r *Repository) recordEvent(ctx context.Context, exec requestExecutor, requ
 }
 
 func buildRequestListSQL(baseCondition string, baseArgs []any, filter ListFilter) (string, []any) {
+	selection, order := requestSelectSQL(), "created_at DESC, id DESC"
+	if splitView(filter.View) {
+		baseArgs = queueArgs(time.Now())
+		selection = "SELECT " + requestColumns() + queueColumns + queueRows
+		if filter.View == AdminViewUpcoming {
+			order = "eligible_on ASC NULLS LAST, " + order
+		}
+	}
 	args := append([]any(nil), baseArgs...)
 	conditions := []string{baseCondition}
 	if filter.Status != "" {
@@ -1597,7 +1605,11 @@ func buildRequestListSQL(baseCondition string, baseArgs []any, filter ListFilter
 		}
 		conditions = append(conditions, cond)
 	}
-	if filter.Before != nil {
+	if filter.Before != nil && filter.View == AdminViewUpcoming {
+		var seek string
+		seek, args = upcomingSeek(*filter.Before, args)
+		conditions = append(conditions, seek)
+	} else if filter.Before != nil {
 		args = append(args, filter.Before.CreatedAt, filter.Before.ID)
 		conditions = append(conditions, "(created_at, id) < ($"+strconv.Itoa(len(args)-1)+", $"+strconv.Itoa(len(args))+")")
 	}
@@ -1610,9 +1622,9 @@ func buildRequestListSQL(baseCondition string, baseArgs []any, filter ListFilter
 		offset = 0
 	}
 	args = append(args, limit, offset)
-	return requestSelectSQL() + `
+	return selection + `
 		WHERE ` + strings.Join(conditions, " AND ") + `
-		ORDER BY created_at DESC, id DESC
+		ORDER BY ` + order + `
 		LIMIT $` + strconv.Itoa(len(args)-1) + ` OFFSET $` + strconv.Itoa(len(args)), args
 }
 
@@ -1622,9 +1634,15 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
 // adminViewSQL holds each admin view's condition; CountAdminViews counts
 // with the same ones.
+const legacyProgress = "(outcome = 'active' AND status IN ('approved', 'queued', 'downloading'))"
+
+func splitView(view AdminView) bool { return view == AdminViewActionable || view == AdminViewUpcoming }
+
 var adminViewSQL = map[AdminView]string{
 	AdminViewNeedsApproval: "(outcome = 'active' AND status = 'pending')",
-	AdminViewInProgress:    "(outcome = 'active' AND status IN ('approved', 'queued', 'downloading'))",
+	AdminViewInProgress:    legacyProgress,
+	AdminViewUpcoming:      legacyProgress + " AND waiting",
+	AdminViewActionable:    legacyProgress + " AND NOT waiting",
 	AdminViewFailed:        "(outcome = 'failed')",
 	AdminViewDone:          "((outcome = 'active' AND status = 'completed') OR outcome IN ('declined', 'cancelled'))",
 }
@@ -1636,12 +1654,16 @@ func adminViewCondition(view AdminView) string {
 // CountAdminViews counts the requests in each admin view.
 func (r *Repository) CountAdminViews(ctx context.Context) (AdminViewCounts, error) {
 	var c AdminViewCounts
+	args := queueArgs(time.Now())
 	err := r.pool.QueryRow(ctx, `
-		SELECT count(*) FILTER (WHERE `+adminViewSQL[AdminViewNeedsApproval]+`),
+		SELECT $1::text, count(*) FILTER (WHERE `+adminViewSQL[AdminViewNeedsApproval]+`),
 		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewInProgress]+`),
 		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewFailed]+`),
-		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewDone]+`)
-		FROM media_requests`).Scan(&c.NeedsApproval, &c.InProgress, &c.Failed, &c.Done)
+		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewDone]+`),
+ count(*) FILTER (WHERE `+adminViewSQL[AdminViewUpcoming]+`),
+ count(*) FILTER (WHERE `+adminViewSQL[AdminViewActionable]+`),
+ concat(max(updated_at), '/', max(evidence_time))
+ `+queueRows, args...).Scan(&c.AsOfDay, &c.NeedsApproval, &c.InProgress, &c.Failed, &c.Done, &c.Upcoming, &c.Actionable, &c.Revision)
 	if err != nil {
 		return AdminViewCounts{}, fmt.Errorf("count admin request views: %w", err)
 	}
@@ -1716,11 +1738,15 @@ type requestScanner interface {
 }
 
 func scanRequest(row requestScanner) (*Request, error) {
+	return scanRequestFields(row, false)
+}
+
+func scanRequestFields(row requestScanner, split bool) (*Request, error) {
 	var req Request
 	var tvdbID, year sql.NullInt64
 	var approvedAt, completedAt, submitLeaseUntil, nextSubmitAt sql.NullTime
 	var rawFacts, rawDetails []byte
-	if err := row.Scan(
+	fields := []any{
 		&req.ID,
 		&req.Provider,
 		&req.MediaType,
@@ -1752,7 +1778,11 @@ func scanRequest(row requestScanner) (*Request, error) {
 		&rawDetails,
 		&req.GrantedAppKeyID,
 		&req.GrantedAppName,
-	); err != nil {
+	}
+	if split {
+		fields = append(fields, &req.QueueRelease)
+	}
+	if err := row.Scan(fields...); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(rawDetails, &req.SeasonDetails); err != nil {

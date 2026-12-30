@@ -1997,6 +1997,7 @@ export interface RequestTarget {
 
 /** integration_kind, external_id, external_status and last_error reach admins only. */
 export interface MediaRequest {
+  queue_release?: V2Components["schemas"]["QueueRelease"];
   id: string;
   provider: string;
   media_type: RequestMediaType;

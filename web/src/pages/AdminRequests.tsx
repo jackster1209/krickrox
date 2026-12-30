@@ -4,7 +4,7 @@ import { Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page/PageHeader";
 import { Button } from "@/components/ui/button";
-import { useAdminRequestCapabilities } from "@/hooks/queries/admin/requests";
+import { queueDenied, useAdminRequestCapabilities } from "@/hooks/queries/admin/requests";
 import { useT } from "@/i18n";
 import { RequestQueue } from "@/pages/admin-requests/RequestQueue";
 import { EmptyPanel, RowsSkeleton } from "@/pages/admin-requests/queueParts";
@@ -49,7 +49,7 @@ function RequestQueuePage() {
   const t = useT();
   const capabilities = useAdminRequestCapabilities();
   if (capabilities.isLoading) return <RowsSkeleton />;
-  if (!capabilities.data?.available) {
+  if (queueDenied(capabilities.error) || !capabilities.data?.available) {
     return (
       <EmptyPanel
         title={t("web.admin.requests.page.unavailable.title")}
@@ -73,7 +73,7 @@ function RequestQueuePage() {
         }
       />
 
-      <RequestQueue />
+      <RequestQueue split={capabilities.data.upcoming_requests === true} />
     </div>
   );
 }

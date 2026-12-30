@@ -1,3 +1,4 @@
+import { PlaybackPolicy } from "@/components/admin/PlaybackPolicy";
 import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -317,6 +318,7 @@ function AdminUserDetailPage() {
             <DownloadsTab user={account} />
           </TabsContent>
           <TabsContent value="preferences" className="min-w-0">
+            <PlaybackPolicy user={account.id} />
             <PreferencesTab user={account} />
           </TabsContent>
         </Tabs>

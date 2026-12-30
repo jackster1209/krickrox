@@ -1,0 +1,86 @@
+{
+  "web.admin.upcomingRequests.tab": [
+    {
+      "type": 0,
+      "value": "Upcoming"
+    }
+  ],
+  "web.admin.upcomingRequests.empty": [
+    {
+      "type": 0,
+      "value": "No requests are waiting for release."
+    }
+  ],
+  "web.admin.upcomingRequests.link": [
+    {
+      "type": 0,
+      "value": "View upcoming releases"
+    }
+  ],
+  "web.admin.upcomingRequests.digital": [
+    {
+      "type": 0,
+      "value": "Digital"
+    }
+  ],
+  "web.admin.upcomingRequests.physical": [
+    {
+      "type": 0,
+      "value": "Physical"
+    }
+  ],
+  "web.admin.upcomingRequests.series": [
+    {
+      "type": 0,
+      "value": "Series premiere"
+    }
+  ],
+  "web.admin.upcomingRequests.homeTbd": [
+    {
+      "type": 0,
+      "value": "Awaiting home release"
+    }
+  ],
+  "web.admin.upcomingRequests.season": [
+    {
+      "type": 0,
+      "value": "Season"
+    }
+  ],
+  "web.admin.upcomingRequests.tbd": [
+    {
+      "type": 0,
+      "value": "TBD"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownMovie": [
+    {
+      "type": 0,
+      "value": "Home release unverified"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownSeries": [
+    {
+      "type": 0,
+      "value": "Air date unverified"
+    }
+  ],
+  "web.admin.upcomingRequests.homeReason": [
+    {
+      "type": 0,
+      "value": "Waiting for a digital or physical release in the US. The date is an estimate."
+    }
+  ],
+  "web.admin.upcomingRequests.seriesReason": [
+    {
+      "type": 0,
+      "value": "Waiting for the series premiere or the next outstanding season to start."
+    }
+  ],
+  "web.admin.upcomingRequests.unverifiedReason": [
+    {
+      "type": 0,
+      "value": "Release information is missing or out of date. This request stays in progress."
+    }
+  ]
+}

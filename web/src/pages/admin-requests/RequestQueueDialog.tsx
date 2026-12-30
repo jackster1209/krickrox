@@ -44,6 +44,7 @@ import {
 import { RoutePreviewResult } from "@/pages/admin-settings/RequestRoutePreview";
 import { requestRouterInstallations } from "@/pages/admin-settings/requestServerModel";
 import { RequestActionButtons, type RequestQueueActionHandlers } from "./RequestActionButtons";
+import { QueueRelease } from "./QueueRelease";
 import { RequestPoster, RequestStateSummary, TargetStatusBadge } from "./queueParts";
 import { formatRequestEventType, requestQueueView, targetServerName } from "./requestQueueModel";
 
@@ -139,6 +140,7 @@ function RequestDetail({
         </div>
 
         <div className="space-y-6 px-6 pt-5 pb-6">
+          <QueueRelease request={request} detail />
           <Section title={t("web.admin.requests.detail.section.request")}>
             <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
               <Term label={t("web.admin.requests.detail.requestedBy")}>

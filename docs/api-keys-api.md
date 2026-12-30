@@ -262,6 +262,17 @@ permission rules. Scope catalogs and capability documents remain additive.
 
 ## Monitoring and session control scopes
 
+KrickRox advertises `upcoming_requests: true` on `/admin/requests/capabilities`.
+Only then can clients split `view=in_progress` into `view=upcoming` and
+`view=actionable`. For example, counts of `{"in_progress":17,"upcoming":12,"actionable":5}`
+represent 17 distinct requests. Counts are global. Older clients can keep
+using the inclusive view. Split lists include the admin-only estimate
+`queue_release`, for example
+`{"kind":"digital","eligible_on":"2027-01-08","as_of_day":"2026-12-30","days_until":9,"waiting":true}`.
+Upcoming orders by earliest date, undated last, newest request first within
+a date. Restart pagination when `as_of_day` or `queue_revision` changes.
+Treat cursors as opaque and bound to the original view and filters.
+
 Two scopes serve an outside monitoring tool, such as a dashboard that watches
 playback and keeps its own history. Every admin operation they admit requires a
 key owned by an administrator account; on any other account it answers
