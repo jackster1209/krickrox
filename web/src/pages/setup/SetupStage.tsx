@@ -12,7 +12,6 @@ import grain from "@/assets/setup/grain.webp";
 import lightAccount from "@/assets/setup/light-account.webp";
 import lightChoices from "@/assets/setup/light-choices.webp";
 import lightMedia from "@/assets/setup/light-media.webp";
-import lightTop from "@/assets/setup/light-top.webp";
 import "@/styles/setup.css";
 import "@/styles/setup-dialogs.css";
 
@@ -31,7 +30,7 @@ export function OffStage({ hidden, children }: { hidden: boolean; children: Reac
   );
 }
 
-/** The logo has three bars, so the five steps after the account share two. */
+/** The five steps after the account share two of the three bars. */
 type Bar = Exclude<SetupStep, "playback" | "backups" | "ai">;
 type View = Bar | "ready";
 
@@ -48,7 +47,7 @@ interface StageState {
 }
 
 /**
- * The room every setup screen stands in: Silo's logo as four dark slabs, lit
+ * KrickRox keeps the three progress bars without the Silo logo cap, lit
  * from behind. It outlives the screens, so the view moves between them.
  */
 export function SetupStage({ children }: { children: ReactNode }) {
@@ -81,8 +80,6 @@ export function SetupStage({ children }: { children: ReactNode }) {
   );
 }
 
-const TOP =
-  "M0.167,24.131 A24,24 0 0 1 36.167,3.346 L239.822,120.927 A24,24 0 0 1 239.822,162.496 L36.167,280.077 A24,24 0 0 1 0.167,259.292 Z";
 // The three bars are one shape, each lower than the last.
 const BAR =
   "M0.167,356.350 A27,27 0 0 1 13.667,332.967 L225.667,210.569 A27,27 0 0 1 266.167,233.952 L266.167,323.098 A27,27 0 0 1 252.667,346.481 L40.667,468.879 A27,27 0 0 1 0.167,445.496 Z";
@@ -115,18 +112,6 @@ function Mark({ words }: { words: StageState["words"] }) {
           <stop offset="0" stopColor="#0d0f14" />
           <stop offset="0.52" stopColor="#08090d" />
           <stop offset="1" stopColor="#06070a" />
-        </linearGradient>
-        <linearGradient
-          id="setup-face-top"
-          gradientUnits="userSpaceOnUse"
-          x1="0"
-          y1="10"
-          x2="245"
-          y2="275"
-        >
-          <stop offset="0" stopColor="#0e1015" />
-          <stop offset="0.55" stopColor="#090a0e" />
-          <stop offset="1" stopColor="#06070b" />
         </linearGradient>
         <linearGradient
           id="setup-edge"
@@ -188,17 +173,6 @@ function Mark({ words }: { words: StageState["words"] }) {
             />
           </g>
         ))}
-        <g className="setup-slab" data-slab="top" data-lit="account">
-          <image
-            className="setup-light"
-            href={lightTop}
-            x="-220"
-            y="-220"
-            width="706"
-            height="726"
-            preserveAspectRatio="none"
-          />
-        </g>
         {BARS.map((bar) => (
           <g key={bar.step} className="setup-slab" data-slab={bar.step} data-lit={bar.step}>
             <g transform={`translate(0 ${bar.y})`}>
@@ -220,11 +194,6 @@ function Mark({ words }: { words: StageState["words"] }) {
             </g>
           </g>
         ))}
-        <g className="setup-slab" data-slab="top" data-lit="account">
-          <path d={TOP} fill="url(#setup-face-top)" />
-          <path d={TOP} stroke="url(#setup-edge)" className="setup-hairline" />
-          <path d={TOP} stroke="url(#setup-rim-account)" className="setup-hairline setup-rim" />
-        </g>
       </g>
     </svg>
   );

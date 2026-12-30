@@ -1,0 +1,32 @@
+{
+  "archive_sha256": "20188c92c7a8c685c32b4008eacff98d492acce4810bd86ec0f29a38620eb529",
+  "base": "73854f193db8e10d77f8868a0b2f53788ed51d61",
+  "commit": "93d767dc5ecda89f87b7d78839b1c8f5cfc6e16a",
+  "patches": [
+    {
+      "name": "010-policy-core.patch",
+      "sha256": "ee0169aa2af97ec45a2a0e676d2dad315ecac1e1d0102c66b735c28f651df0bd"
+    },
+    {
+      "name": "020-hevc-copy.patch",
+      "sha256": "1c099996dfff7bf09fceb6fe9d4621aa42f2dabc9f9945a89dfd48ad4620dea3"
+    },
+    {
+      "name": "030-bandwidth.patch",
+      "sha256": "bab7d6ac6fcc8885938fd3371b54aaeba453a621592f7466995891b062e50264"
+    },
+    {
+      "name": "040-upcoming-requests.patch",
+      "sha256": "62fd742d323b6f7018fcb9296560fa17342fd48dada06e36dc426d8f2dda2c05"
+    }
+  ],
+  "profile": "full",
+  "tree": "deb468e328f9347e0f3836925d3fa01c01f8774f",
+  "upstream": "878cd81c9c73fa17494292ac6c96f02f61e74619",
+  "fork_revision": "4d6583754a9ef31d7de750777183b12f511a4363",
+  "upstream_image": "ghcr.io/silo-server/silo-server",
+  "upstream_image_digest": "sha256:21c6d5087aa5df480e1512c8681f8b4951bfd150bb76f7c4743abdf9cb5c1f86",
+  "upstream_amd64_digest": "sha256:24d825c431cc217b9231040c45b1ab4598120dc8608c8cc00b05e22e2ef835ca",
+  "source_ref": "refs/heads/source/auto-d1d4150a470e1451528a4686",
+  "bundled_ffmpeg_version": "8.1.3-silo8"
+}
