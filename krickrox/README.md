@@ -2,7 +2,7 @@
 
 **An ordinary checkout and the upstream build targets produce branded stock Silo.**
 Run `./krickrox/playback build --output ../krickrox-build` to build the server
-and embedded web app with both options. Use a clean full clone, Python 3.10+,
+and embedded web app with playback policies and Upcoming requests. Use a clean full clone, Python 3.10+,
 Git, make and the Go, libvips, WebP, Node and pinned pnpm dependencies in the
 upstream build instructions. The output directory must be new. The command
 produces a local binary, source archive and manifest. It has no publication step.
@@ -21,7 +21,7 @@ discards that worktree. An intentional partial profile is for development only.
 The build accepts only full. Hashes detect drift. Review changes to the runner, manifest and patches together.
 
 ```sh
-for p in stock core hevc bandwidth full
+for p in stock core hevc bandwidth playback full
 do
   ./krickrox/playback verify --profile "$p" || exit 1
   ./krickrox/playback test --profile "$p" || exit 1
@@ -50,6 +50,24 @@ and environment changes can affect binary bytes.
 | 010 policy core | Attempt and audit schema, planstore, handler snapshots, acting-admin API, generated contract and web controls | Retire both features first and review a separate data migration |
 | 020 HEVC copy | Playback planner, copy decoder, level bound, handler diagnostics and tests | Stock passes the same TV cases with equivalent controls |
 | 030 bandwidth | Connection handling, settings projection, probe recommendations and replan intent | Stock meets remote playback and recovery requirements |
+| 040 Upcoming requests | Admin queue, release evidence, API contract and web labels | Upstream offers an equivalent split and compatible pagination |
+
+The `playback` profile selects 010 through 030. Only `full` adds 040, whose
+generated API contract is based on the complete playback profile. No other
+profile installs its messages, migration, worker or capability. To regenerate
+its labels, follow the catalog steps below in a second clean checkout. Pass
+`--upcoming` after the checkout path to catalog.py and before `--extract` to
+locales.py. Keep the fragments under `krickrox/catalog/upcoming/` in 040.
+
+Before rollout retain a verified backup and the previous image. To remove 040
+before deployment, remove its series and checksum entries, profile selection,
+marker, focused tests and locale option together. After deployment prefer a
+forward revert of the UI, capability, SQL reads and worker together. Keep
+Goose version 20261230181005 and the table classification in that build.
+Rehearse on a restored copy before changing binaries. Never down-migrate a
+live server to switch views. The projection is disposable and rebuilds from
+active requests after restore, with rows visible under In Progress meanwhile.
+
 
 Both options depend only on core. Use `git apply --stat krickrox/patches/020-hevc-copy.patch`
 for the exact file list of a patch. The last integration target is upstream

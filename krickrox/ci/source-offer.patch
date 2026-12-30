@@ -27,7 +27,7 @@ index 83225d271..faa42e2ff 100644
 +COPY branding/NOTICE.md /usr/share/doc/krickrox/ARTWORK
 diff --git a/krickrox/release/README.md b/krickrox/release/README.md
 new file mode 100644
-index 000000000..3ee86a8ac
+index 000000000..3340f8064
 --- /dev/null
 +++ b/krickrox/release/README.md
 @@ -0,0 +1,41 @@
@@ -36,7 +36,7 @@ index 000000000..3ee86a8ac
 +This snapshot is already patched. For an unpatched wrapper checkout use
 +[the modular patch runner](../README.md); do not apply the patches again here.
 +The [playback manifest](playback-source.json) records merged main, upstream,
-+the three ordered patch digests, and the applied tree before release packaging.
++the ordered patch digests, and the applied tree before release packaging.
 +The source commit in the image's OCI revision label identifies this complete
 +snapshot, including build instructions and the Source Code links.
 +
@@ -74,10 +74,10 @@ index 000000000..3ee86a8ac
 +This does not require any change to official clients or their APIs.
 diff --git a/krickrox/release/build-amd64.sh b/krickrox/release/build-amd64.sh
 new file mode 100644
-index 000000000..e2fd1e2c8
+index 000000000..8688cecb8
 --- /dev/null
 +++ b/krickrox/release/build-amd64.sh
-@@ -0,0 +1,25 @@
+@@ -0,0 +1,27 @@
 +#!/bin/sh
 +# Build the already-patched source snapshot, not an unmodified fork checkout.
 +set -eu
@@ -92,6 +92,8 @@ index 000000000..e2fd1e2c8
 +[ -f internal/playback/admin_policy.go ]
 +[ -f internal/playback/copy_policy.go ]
 +[ -f internal/api/handlers/playback_bandwidth_policy.go ]
++[ -f internal/requests/release_refresh.go ]
++[ -f migrations/sql/20261230181005_krickrox_request_release.sql ]
 +grep -qx 'const HasHEVCPolicy = true' internal/playback/policy_hevc.go
 +grep -qx 'const HasBandwidthPolicy = true' internal/playback/policy_bandwidth.go
 +test -f web/public/krickrox-source.html
@@ -105,10 +107,10 @@ index 000000000..e2fd1e2c8
 +  --tag "$image" .
 diff --git a/krickrox/release/smoke-amd64.sh b/krickrox/release/smoke-amd64.sh
 new file mode 100644
-index 000000000..ba395b356
+index 000000000..0dc8ed98b
 --- /dev/null
 +++ b/krickrox/release/smoke-amd64.sh
-@@ -0,0 +1,52 @@
+@@ -0,0 +1,54 @@
 +#!/bin/sh
 +# Test with an isolated database; never use credentials or mounts from a stack.
 +set -eu
@@ -153,6 +155,8 @@ index 000000000..ba395b356
 +curl -fsS "$base/" | grep -F '<title>KrickRox</title>'
 +curl -fsS "$base/krickrox-source.html" | grep -F 'Download the corresponding KrickRox source'
 +test "$(docker exec "$db" psql -U smoke -d smoke -tAc 'select count(*) from goose_db_version where version_id = 20261214022924 and is_applied')" = 1
++test "$(docker exec "$db" psql -U smoke -d smoke -tAc 'select count(*) from goose_db_version where version_id = 20261230181005 and is_applied')" = 1
++docker exec "$db" psql -U smoke -d smoke -v ON_ERROR_STOP=1 -c 'SELECT request_id FROM krickrox_request_release LIMIT 0' >/dev/null
 +docker exec "$app" sh -ec '
 +  for notice in LICENSE NOTICE THIRD_PARTY_NOTICES TRADEMARK ARTWORK playback-source.json; do
 +    test -s /usr/share/doc/krickrox/"$notice"
@@ -160,7 +164,7 @@ index 000000000..ba395b356
 +  ffmpeg -version >/dev/null
 +  ffprobe -version >/dev/null
 +'
-+printf '%s\n' 'Verified integrated startup, policy migration, branded shell, public source-offer route, shipped notices, ffmpeg and ffprobe.'
++printf '%s\n' 'Verified integrated startup, policy and release migrations, branded shell, public source-offer route, shipped notices, ffmpeg and ffprobe.'
 diff --git a/web/public/krickrox-source.html b/web/public/krickrox-source.html
 new file mode 100644
 index 000000000..801374185
