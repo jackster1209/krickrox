@@ -4,6 +4,12 @@
 # The dbpins runner requires every named test and subtest to pass without
 # skipping. Run against a disposable, migrated database with make test-db-contracts.
 
+# KrickRox keeps account and device policies separate across playback attempts.
+./internal/api/handlers TestPlaybackPolicyIdentityDB
+./internal/api/handlers TestPlaybackPolicyObservationsDB
+./internal/playback/planstore TestPlaybackPolicyDB
+./internal/playback/planstore TestPlaybackPolicyDormantFieldsDB
+
 # Library visibility, rating ceilings, mixed catalogs, and section results.
 ./internal/catalog TestExcludedCustomTagsHideTitlesPostgres
 ./internal/catalog TestCustomTagsSurviveMetadataRefreshPostgres
