@@ -67,9 +67,24 @@ export const ADMIN_QUEUE_PAGE_SIZE = 25;
 /** How often the view counts (and so the admin nav's badge) are read again. */
 export const ADMIN_REQUEST_COUNTS_INTERVAL = 60_000;
 
+export function queueDenied(error: unknown) {
+  return (
+    error instanceof V2ProblemError &&
+    (error.status === 401 || error.status === 403 || error.problemType === "permission_denied")
+  );
+}
+
+function stopQueueRefresh(error: unknown) {
+  return (
+    queueDenied(error) ||
+    (error instanceof V2ProblemError && error.problemType === "dependency_unavailable")
+  );
+}
+
 function requestQueueKey(filter: AdminRequestQueueFilter) {
   return adminKeys.requestQueue({
     view: filter.view,
+    snapshot: filter.snapshot,
     q: filter.q?.trim() ?? "",
     mediaType: filter.mediaType ?? "all",
     requestedByUserId: filter.requestedByUserId ?? null,
@@ -89,7 +104,6 @@ export function useAdminRequestQueue(
 ) {
   return useInfiniteQuery({
     queryKey: requestQueueKey(filter),
-    enabled: options.enabled ?? true,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       listAdminRequestQueuePageV2(filter, {
@@ -97,36 +111,46 @@ export function useAdminRequestQueue(
         cursor: pageParam,
         signal,
       }),
+    enabled: (query) => (options.enabled ?? true) && !queueDenied(query.state.error),
     // A cursor the list already visited would loop; stop there.
     getNextPageParam: (last, _pages, _lastParam, params) =>
       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
     placeholderData: (previous, previousQuery) =>
-      (previousQuery?.queryKey[3] as { view?: string } | undefined)?.view === filter.view
+      (previousQuery?.queryKey[3] as { view?: string } | undefined)?.view === filter.view &&
+      (previousQuery?.queryKey[3] as { snapshot?: string } | undefined)?.snapshot ===
+        filter.snapshot
         ? previous
         : undefined,
     staleTime: ADMIN_QUEUE_STALE_TIME,
-    refetchInterval: (query) =>
-      requestDownloadRefetchInterval(query.state.data?.pages.flatMap((page) => page.items)),
+    retry: false,
+    refetchOnWindowFocus: (query) => !stopQueueRefresh(query.state.error),
+    refetchInterval: (query) => {
+      if (stopQueueRefresh(query.state.error)) return false;
+      return (
+        requestDownloadRefetchInterval(query.state.data?.pages.flatMap((page) => page.items)) ||
+        (filter.snapshot ? ADMIN_REQUEST_COUNTS_INTERVAL : false)
+      );
+    },
   });
 }
 
 /** How many requests each queue view holds; polled for the admin nav badge. */
 export function useAdminRequestCounts(options: { enabled?: boolean } = {}) {
-  return useQuery({
+  const result = useQuery({
     queryKey: adminKeys.requestCounts(),
     queryFn: getAdminRequestCountsV2,
-    enabled: options.enabled ?? true,
+    enabled: (query) => (options.enabled ?? true) && !queueDenied(query.state.error),
     staleTime: ADMIN_QUEUE_STALE_TIME,
     // A server without request administration, or an admin session that lost
     // its rights, answers the same every time; any other error (a node
     // restarting) is worth asking again.
+    refetchOnWindowFocus: (query) => !stopQueueRefresh(query.state.error),
     refetchInterval: (query) =>
-      query.state.error instanceof V2ProblemError &&
-      ["permission_denied", "dependency_unavailable"].includes(query.state.error.problemType)
-        ? false
-        : ADMIN_REQUEST_COUNTS_INTERVAL,
+      stopQueueRefresh(query.state.error) ? false : ADMIN_REQUEST_COUNTS_INTERVAL,
     retry: false,
   });
+  // The sidebar shares the counts query and must not retain a denied badge.
+  return queueDenied(result.error) ? { ...result, data: undefined } : result;
 }
 
 /** Reads the queue's rows and view counts again. */
