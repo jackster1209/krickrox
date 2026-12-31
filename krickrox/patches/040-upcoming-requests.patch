@@ -1,0 +1,2710 @@
+From 5687730f910a2d5237a7adfebaa7a0d88c92d4b2 Mon Sep 17 00:00:00 2001
+From: KrickRox maintainers <maintainers@krickrox.invalid>
+Date: Wed, 30 Dec 2026 23:03:16 +0000
+Subject: [PATCH] feat(requests): split confirmed upcoming releases from
+ actionable admin requests
+
+---
+ contracts/api/v2/openapi.json                 |  66 +++++-
+ docs/api-keys-api.md                          |  11 +
+ docs/architecture/media-requests.md           |  28 ++-
+ internal/apiv2/admin_request_queue.go         |  18 +-
+ internal/apiv2/admin_requests.go              |  27 ++-
+ internal/apiv2/requests.go                    |   2 +
+ internal/apiv2/upcoming_test.go               |  63 +++++
+ internal/backup/tables.go                     |   2 +
+ internal/metadata/tmdb/client.go              |  35 ++-
+ internal/metadata/tmdb/request_release.go     |  22 ++
+ .../metadata/tmdb/request_release_test.go     |  53 +++++
+ internal/metadata/tmdb/types.go               |   1 +
+ internal/requests/queue_release.go            |  54 +++++
+ internal/requests/release.go                  | 151 ++++++++++++
+ internal/requests/release_refresh.go          | 218 ++++++++++++++++++
+ internal/requests/repository.go               |  56 +++--
+ internal/requests/service.go                  |  13 ++
+ internal/requests/types.go                    |  16 +-
+ internal/requests/upcoming_db_test.go         | 199 ++++++++++++++++
+ internal/requests/upcoming_test.go            |  68 ++++++
+ .../taskmanager/tasks/reconcile_requests.go   |   5 +
+ krickrox/catalog/catalog.py                   |  13 +-
+ krickrox/catalog/upcoming/en.json             |  16 ++
+ .../catalog/upcoming/generated/ar-XB.json     |  86 +++++++
+ .../catalog/upcoming/generated/en-XA.json     |  86 +++++++
+ krickrox/catalog/upcoming/generated/en.json   |  86 +++++++
+ ...0261230181005_krickrox_request_release.sql |  27 +++
+ scripts/ci/db-contracts.txt                   |   4 +
+ web/src/api/types.ts                          |   1 +
+ web/src/api/v2/adminRequests.ts               |   4 +-
+ web/src/api/v2/schema.ts                      |  35 ++-
+ web/src/hooks/queries/admin/requests.ts       |  44 +++-
+ web/src/pages/AdminRequests.tsx               |   6 +-
+ web/src/pages/admin-requests/QueueRelease.tsx |  73 ++++++
+ web/src/pages/admin-requests/RequestQueue.tsx |  76 +++++-
+ .../admin-requests/RequestQueueDialog.tsx     |   2 +
+ .../pages/admin-requests/Upcoming.test.tsx    | 112 +++++++++
+ .../pages/admin-requests/requestQueueModel.ts |  24 +-
+ 38 files changed, 1726 insertions(+), 77 deletions(-)
+ create mode 100644 internal/apiv2/upcoming_test.go
+ create mode 100644 internal/metadata/tmdb/request_release.go
+ create mode 100644 internal/metadata/tmdb/request_release_test.go
+ create mode 100644 internal/requests/queue_release.go
+ create mode 100644 internal/requests/release.go
+ create mode 100644 internal/requests/release_refresh.go
+ create mode 100644 internal/requests/upcoming_db_test.go
+ create mode 100644 internal/requests/upcoming_test.go
+ create mode 100644 krickrox/catalog/upcoming/en.json
+ create mode 100644 krickrox/catalog/upcoming/generated/ar-XB.json
+ create mode 100644 krickrox/catalog/upcoming/generated/en-XA.json
+ create mode 100644 krickrox/catalog/upcoming/generated/en.json
+ create mode 100644 migrations/sql/20261230181005_krickrox_request_release.sql
+ create mode 100644 web/src/pages/admin-requests/QueueRelease.tsx
+ create mode 100644 web/src/pages/admin-requests/Upcoming.test.tsx
+
+diff --git a/contracts/api/v2/openapi.json b/contracts/api/v2/openapi.json
+index da4ff340d32fd667eb3aec7d806495a6353ec05c..59694927c7509f6079f91c656764a11930433726 100644
+--- a/contracts/api/v2/openapi.json
++++ b/contracts/api/v2/openapi.json
+@@ -28532,6 +28532,10 @@
+               "unsupported"
+             ],
+             "type": "string"
++          },
++          "upcoming_requests": {
++            "description": "Supports upcoming and actionable queue views",
++            "type": "boolean"
+           }
+         },
+         "required": [
+@@ -28551,6 +28555,15 @@
+       "AdminRequestCounts": {
+         "additionalProperties": false,
+         "properties": {
++          "actionable": {
++            "description": "In progress excluding Upcoming",
++            "format": "int64",
++            "type": "integer"
++          },
++          "as_of_day": {
++            "description": "Server calendar day used for release eligibility",
++            "type": "string"
++          },
+           "done": {
+             "description": "Completed requests, and those closed by a decline or cancellation",
+             "examples": [
+@@ -28583,12 +28596,21 @@
+             "format": "int64",
+             "type": "integer"
+           },
++          "queue_revision": {
++            "description": "Opaque refresh hint for the admin queue",
++            "type": "string"
++          },
+           "requests_enabled": {
+             "description": "Whether the server-wide requests switch is on; the queue still answers while it is off",
+             "examples": [
+               true
+             ],
+             "type": "boolean"
++          },
++          "upcoming": {
++            "description": "Waiting for release, included in in_progress",
++            "format": "int64",
++            "type": "integer"
+           }
+         },
+         "required": [
+@@ -60353,6 +60375,10 @@
+             ],
+             "type": "string"
+           },
++          "queue_release": {
++            "$ref": "#/components/schemas/QueueRelease",
++            "description": "Only on the opt-in upcoming and actionable admin lists"
++          },
+           "requested_by_app": {
+             "description": "The approved name of the third-party app that requested this title. Present only for connected app requests. The name does not identify a verified developer.",
+             "type": "string"
+@@ -71157,6 +71183,40 @@
+         ],
+         "type": "object"
+       },
++      "QueueRelease": {
++        "additionalProperties": false,
++        "properties": {
++          "as_of_day": {
++            "format": "date",
++            "type": "string"
++          },
++          "days_until": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "eligible_on": {
++            "format": "date",
++            "type": "string"
++          },
++          "kind": {
++            "description": "digital, physical, series, season, home_tbd, series_tbd, season_tbd or unknown",
++            "type": "string"
++          },
++          "season_number": {
++            "format": "int64",
++            "type": "integer"
++          },
++          "waiting": {
++            "type": "boolean"
++          }
++        },
++        "required": [
++          "kind",
++          "as_of_day",
++          "waiting"
++        ],
++        "type": "object"
++      },
+       "QuotaStatus": {
+         "additionalProperties": false,
+         "properties": {
+@@ -164668,15 +164728,17 @@
+             }
+           },
+           {
+-            "description": "Only requests in this queue view: needs_approval (pending), in_progress (approved, queued or downloading), failed, or done (completed, or closed by a decline or cancellation)",
++            "description": "Only requests in this queue view: needs_approval (pending), in_progress (inclusive), upcoming (awaiting release), actionable (remaining in_progress), failed, or done (completed, or closed by a decline or cancellation)",
+             "explode": false,
+             "in": "query",
+             "name": "view",
+             "schema": {
+-              "description": "Only requests in this queue view: needs_approval (pending), in_progress (approved, queued or downloading), failed, or done (completed, or closed by a decline or cancellation)",
++              "description": "Only requests in this queue view: needs_approval (pending), in_progress (inclusive), upcoming (awaiting release), actionable (remaining in_progress), failed, or done (completed, or closed by a decline or cancellation)",
+               "enum": [
+                 "needs_approval",
+                 "in_progress",
++                "upcoming",
++                "actionable",
+                 "failed",
+                 "done"
+               ],
+diff --git a/docs/api-keys-api.md b/docs/api-keys-api.md
+index a8438b48f1409e6c858242375817a3838e8b6a5e..44ec49d35629c91e1dfa101abbd70a4e3932ba2f 100644
+--- a/docs/api-keys-api.md
++++ b/docs/api-keys-api.md
+@@ -262,6 +262,17 @@ permission rules. Scope catalogs and capability documents remain additive.
+ 
+ ## Monitoring and session control scopes
+ 
++KrickRox advertises `upcoming_requests: true` on `/admin/requests/capabilities`.
++Only then can clients split `view=in_progress` into `view=upcoming` and
++`view=actionable`. For example, counts of `{"in_progress":17,"upcoming":12,"actionable":5}`
++represent 17 distinct requests. Counts are global. Older clients can keep
++using the inclusive view. Split lists include the admin-only estimate
++`queue_release`, for example
++`{"kind":"digital","eligible_on":"2027-01-08","as_of_day":"2026-12-30","days_until":9,"waiting":true}`.
++Upcoming orders by earliest date, undated last, newest request first within
++a date. Restart pagination when `as_of_day` or `queue_revision` changes.
++Treat cursors as opaque and bound to the original view and filters.
++
+ Two scopes serve an outside monitoring tool, such as a dashboard that watches
+ playback and keeps its own history. Every admin operation they admit requires a
+ key owned by an administrator account; on any other account it answers
+diff --git a/docs/architecture/media-requests.md b/docs/architecture/media-requests.md
+index 029c3b48a1e275a24c395be801d09c5954d47eba..5c048b9d470f96f9b28015dea8573b014b5c95c7 100644
+--- a/docs/architecture/media-requests.md
++++ b/docs/architecture/media-requests.md
+@@ -749,10 +749,30 @@ them out.
+ 
+ ## Admin queue
+ 
+-The admin queue groups requests by what an admin does next, from status and
+-outcome alone so the database can filter and count them: needs approval
+-(pending), in progress (approved, queued or downloading), failed, and done
+-(completed, or closed by a decline or cancellation). An admin can retry a
++KrickRox keeps needs approval (pending), failed and done (completed, declined
++or cancelled). In the web admin queue, Upcoming contains active approved or
++queued requests with fresh evidence that all outstanding work awaits release.
++In Progress shows the rest, including downloads. Any live downloading target
++or queued target with a persisted transfer phase wins over a release estimate.
++A router acknowledgement alone does not. Neither view changes status, routing,
++history, user requests or the actions allowed on a request.
++
++Movies use the earliest US digital or physical date. A future theatrical date
++alone supports TBD until that day. Series use the first air date for whole
++series or the earliest outstanding requested season start. Known pre-release
++production can support an undated estimate. Partial imports invalidate changed
++season evidence. The calendar follows server local time (UTC by default).
++A date means eligible for release, with no promise of a successful download.
++
++After reconciliation releases its locks, one node takes an independent
++advisory lock. It checks up to 25 new or due requests with two workers and a
++15-second budget. Creation and admin reads never wait for this pass. The
++rebuildable projection is excluded from backups. Missing, ambiguous or expired
++evidence stays in In Progress. The pass retries errors with backoff, rechecks
++daily or within six hours near a release, and expires observations after 72
++hours. The web page polls counts and active views even without a download.
++
++An admin can retry a
+ failed request or close it, which moves it to done. A closed request stays closed: a target that
+ reports later updates only itself. A request's
+ history is its `media_request_events` rows. Target updates record the
+diff --git a/internal/apiv2/admin_request_queue.go b/internal/apiv2/admin_request_queue.go
+index 58b10cf6e1bcdfcf7b73d704778a8168e33eea5d..e026c759588e817953f4b1b8dccfe11b5b93807e 100644
+--- a/internal/apiv2/admin_request_queue.go
++++ b/internal/apiv2/admin_request_queue.go
+@@ -30,7 +30,7 @@ type adminRequestCloser interface {
+ type AdminMediaRequestListInput struct {
+ 	Status            string `query:"status" enum:"pending,approved,queued,downloading,completed" doc:"Only requests in this status" example:"pending"`
+ 	Outcome           string `query:"outcome" enum:"active,declined,cancelled,failed" doc:"Only requests with this outcome" example:"active"` //nolint:misspell // the store's spelling
+-	View              string `query:"view" enum:"needs_approval,in_progress,failed,done" doc:"Only requests in this queue view: needs_approval (pending), in_progress (approved, queued or downloading), failed, or done (completed, or closed by a decline or cancellation)" example:"needs_approval"`
++	View              string `query:"view" enum:"needs_approval,in_progress,upcoming,actionable,failed,done" doc:"Only requests in this queue view: needs_approval (pending), in_progress (inclusive), upcoming (awaiting release), actionable (remaining in_progress), failed, or done (completed, or closed by a decline or cancellation)" example:"needs_approval"`
+ 	Q                 string `query:"q" maxLength:"200" doc:"Only requests whose title contains this text, or whose TMDB ID equals it" example:"severance"`
+ 	MediaType         string `query:"media_type" enum:"movie,series" doc:"Only requests for this media type" example:"series"`
+ 	RequestedByUserID string `query:"requested_by_user_id" pattern:"^[1-9][0-9]{0,9}$" doc:"Only requests made by this account; at most 2147483647" example:"7"`
+@@ -47,11 +47,15 @@ func (in *AdminMediaRequestListInput) filterKey() string {
+ // requests are switched on, so a monitoring key can tell an empty queue from a
+ // disabled feature without reading the request settings.
+ type AdminRequestCounts struct {
+-	RequestsEnabled bool `json:"requests_enabled" doc:"Whether the server-wide requests switch is on; the queue still answers while it is off" example:"true"`
+-	NeedsApproval   int  `json:"needs_approval" doc:"Pending requests waiting for an admin" example:"3"`
+-	InProgress      int  `json:"in_progress" doc:"Approved requests on their way to the library" example:"5"`
+-	Failed          int  `json:"failed" doc:"Failed requests; Retry sends them again" example:"1"`
+-	Done            int  `json:"done" doc:"Completed requests, and those closed by a decline or cancellation" example:"42"`
++	Upcoming        *int   `json:"upcoming,omitempty" doc:"Waiting for release, included in in_progress"`
++	Actionable      *int   `json:"actionable,omitempty" doc:"In progress excluding Upcoming"`
++	AsOfDay         string `json:"as_of_day,omitempty" doc:"Server calendar day used for release eligibility"`
++	QueueRevision   string `json:"queue_revision,omitempty" doc:"Opaque refresh hint for the admin queue"`
++	RequestsEnabled bool   `json:"requests_enabled" doc:"Whether the server-wide requests switch is on; the queue still answers while it is off" example:"true"`
++	NeedsApproval   int    `json:"needs_approval" doc:"Pending requests waiting for an admin" example:"3"`
++	InProgress      int    `json:"in_progress" doc:"Approved requests on their way to the library" example:"5"`
++	Failed          int    `json:"failed" doc:"Failed requests; Retry sends them again" example:"1"`
++	Done            int    `json:"done" doc:"Completed requests, and those closed by a decline or cancellation" example:"42"`
+ }
+ 
+ type AdminRequestCountsOutput struct {
+@@ -108,7 +112,7 @@ func (reg *Registry) getAdminRequestCounts(ctx context.Context, _ *struct{}) (*A
+ 	if err != nil {
+ 		return nil, requestProblem(err)
+ 	}
+-	return &AdminRequestCountsOutput{Body: AdminRequestCounts{RequestsEnabled: settings.RequestsEnabled, NeedsApproval: c.NeedsApproval, InProgress: c.InProgress, Failed: c.Failed, Done: c.Done}}, nil
++	return &AdminRequestCountsOutput{Body: AdminRequestCounts{Upcoming: &c.Upcoming, Actionable: &c.Actionable, AsOfDay: c.AsOfDay, QueueRevision: c.Revision, RequestsEnabled: settings.RequestsEnabled, NeedsApproval: c.NeedsApproval, InProgress: c.InProgress, Failed: c.Failed, Done: c.Done}}, nil
+ }
+ 
+ func (reg *Registry) listAdminRequestEvents(ctx context.Context, in *MediaRequestGetInput) (*AdminRequestEventsOutput, error) {
+diff --git a/internal/apiv2/admin_requests.go b/internal/apiv2/admin_requests.go
+index 9305a6755ddb85040a26adb7279b5cd74e7816be..e039eb81f0a063390f9650cd621585607908e899 100644
+--- a/internal/apiv2/admin_requests.go
++++ b/internal/apiv2/admin_requests.go
+@@ -8,6 +8,7 @@ import (
+ 	"slices"
+ 	"strconv"
+ 	"strings"
++	"time"
+ 
+ 	"github.com/Silo-Server/silo-server/internal/api/handlers"
+ 	mediarequests "github.com/Silo-Server/silo-server/internal/requests"
+@@ -181,6 +182,7 @@ type AdminRequestCapabilitiesOutputBody struct {
+ 	RoutingSeriesStatus  bool `json:"routing_series_status" doc:"Whether series routing rules take series_statuses and exclude_series_statuses conditions. Send them only when true. With several API servers, add such conditions only once every server reports true: a server without them ignores them and routes as if the rule had none"`
+ 	DiscoverLayout       bool `json:"discover_layout" doc:"Whether the Requests Discover page's layout can be edited under /admin/request-discover"`
+ 	DiscoverListOrder    bool `json:"discover_list_order" doc:"Whether an mdblist Discover row takes list.order. Send it only when true"`
++	UpcomingRequests     bool `json:"upcoming_requests,omitempty" doc:"Supports upcoming and actionable queue views"`
+ 	RequestPosters       bool `json:"request_posters" doc:"Whether admin request reads return poster_url, a path on this server that serves the request's TMDB poster (getAdminRequestPoster)"`
+ }
+ 
+@@ -229,6 +231,7 @@ func registerAdminRequests(reg *Registry) {
+ 		out.Body.RoutingSeriesStatus = out.Body.Routing
+ 		_, out.Body.DiscoverLayout = reg.deps.AdminRequests.(adminRequestDiscover)
+ 		out.Body.DiscoverListOrder = out.Body.DiscoverLayout
++		_, out.Body.UpcomingRequests = reg.deps.AdminRequests.(adminRequestQueue)
+ 		_, out.Body.RequestPosters = reg.requestPosters()
+ 		return out, nil
+ 	})
+@@ -289,13 +292,22 @@ func (reg *Registry) listAdminRequests(ctx context.Context, cursors *Cursors, in
+ 	}
+ 	v := adminRequestViewer(ctx)
+ 	scope := CursorScope{OperationID: opListAdminRequests, Security: strconv.Itoa(v.UserID) + "/" + v.ProfileID, Filter: in.filterKey(), Sort: adminRequestSort, Tiebreaker: "id"}
++	upcoming := in.View == string(mediarequests.AdminViewUpcoming)
++	if upcoming {
++		scope.Sort = "eligible_on,-created_at"
++	}
+ 	var before *mediarequests.RequestPageKey
+ 	if in.Cursor != "" {
+ 		before = new(mediarequests.RequestPageKey)
+ 		if p := cursors.Decode(scope, in.Cursor, before); p != nil {
+ 			return nil, p
+ 		}
+-		if before.ID == "" || before.CreatedAt.IsZero() {
++		_, dateErr := time.Parse(time.DateOnly, before.EligibleOn)
++		valid := before.EligibleOn == "" && !before.Undated
++		if upcoming {
++			valid = (before.Undated && before.EligibleOn == "") || (!before.Undated && dateErr == nil)
++		}
++		if before.ID == "" || before.CreatedAt.IsZero() || !valid {
+ 			return nil, NewProblem(TypeInvalidCursor, "The cursor position is invalid.")
+ 		}
+ 	}
+@@ -312,7 +324,15 @@ func (reg *Registry) listAdminRequests(ctx context.Context, cursors *Cursors, in
+ 	if len(rows) > in.Limit {
+ 		rows = rows[:in.Limit]
+ 		last := rows[len(rows)-1]
+-		next, err = cursors.Encode(scope, mediarequests.RequestPageKey{ID: last.ID, CreatedAt: last.CreatedAt})
++		key := mediarequests.RequestPageKey{ID: last.ID, CreatedAt: last.CreatedAt}
++		if upcoming {
++			if last.QueueRelease == nil {
++				return nil, NewProblem(TypeInternalError, "Missing queue position.")
++			}
++			key.EligibleOn = last.QueueRelease.EligibleOn
++			key.Undated = key.EligibleOn == ""
++		}
++		next, err = cursors.Encode(scope, key)
+ 		if err != nil {
+ 			return nil, NewProblem(TypeInternalError, "Unable to encode cursor.")
+ 		}
+@@ -321,6 +341,9 @@ func (reg *Registry) listAdminRequests(ctx context.Context, cursors *Cursors, in
+ 	withhold := scopedAPIKey(ctx)
+ 	for _, r := range rows {
+ 		item := mediaRequestOf(r, v)
++		if upcoming || in.View == string(mediarequests.AdminViewActionable) {
++			item.QueueRelease = r.QueueRelease
++		}
+ 		reg.setRequestPosterURL(&item, r)
+ 		if withhold {
+ 			withholdRequestDeployment(&item)
+diff --git a/internal/apiv2/requests.go b/internal/apiv2/requests.go
+index 4ba44f9abb7c34f6ba56f4e2144edd7932b9dd96..4f497d62ab4c7deb5344c7eb2c7aff2c13de0c85 100644
+--- a/internal/apiv2/requests.go
++++ b/internal/apiv2/requests.go
+@@ -210,6 +210,8 @@ type RequestTarget struct {
+ 
+ // MediaRequest is one media request.
+ type MediaRequest struct {
++	QueueRelease *mediarequests.QueueRelease `json:"queue_release,omitempty" doc:"Only on the opt-in upcoming and actionable admin lists"`
++
+ 	RequestedByApp       string                  `json:"requested_by_app,omitempty" doc:"The approved name of the third-party app that requested this title. Present only for connected app requests. The name does not identify a verified developer."`
+ 	ID                   ID                      `json:"id" example:"1834729"`
+ 	Provider             string                  `json:"provider" example:"tmdb"`
+diff --git a/internal/apiv2/upcoming_test.go b/internal/apiv2/upcoming_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..05f986defff3591ec535b4a2a2b78258dea3efcc
+--- /dev/null
++++ b/internal/apiv2/upcoming_test.go
+@@ -0,0 +1,63 @@
++package apiv2
++
++import (
++	"context"
++	"encoding/json"
++	"net/url"
++	"strings"
++	"testing"
++
++	mediarequests "github.com/Silo-Server/silo-server/internal/requests"
++)
++
++type upcomingQueue struct{ monitoredRequestQueue }
++
++func (q upcomingQueue) ListAdmin(ctx context.Context, v mediarequests.Viewer, filter mediarequests.ListFilter) ([]*mediarequests.Request, error) {
++	rows, err := q.fakeAdminRequests.ListAdmin(ctx, v, filter)
++	for _, r := range rows {
++		r.QueueRelease = &mediarequests.QueueRelease{Kind: "home_tbd", Waiting: true, AsOfDay: "2027-01-01"}
++	}
++	return rows, err
++}
++
++func TestUpcomingAdminCursor(t *testing.T) {
++	f := fixtureAdminRequests()
++	deps := requestDeps(fixtureRequests())
++	deps.AdminRequests = upcomingQueue{monitoredRequestQueue{f}}
++	h := NewHandler(deps)
++	path := Prefix + "/admin/requests"
++	get := func(s string) string {
++		t.Helper()
++		rec := do(t, h, "GET", path+s, "", actingRequestAdmin)
++		if rec.Code != 200 {
++			t.Fatal(rec.Code, rec.Body.String())
++		}
++		return rec.Body.String()
++	}
++	if body := get("/counts"); !strings.Contains(body, `"upcoming":0`) || !strings.Contains(body, `"actionable":0`) {
++		t.Fatal(body)
++	}
++	if !strings.Contains(get("/capabilities"), `"upcoming_requests":true`) {
++		t.Fatal("missing capability")
++	}
++	if strings.Contains(get("?view=in_progress"), "queue_release") {
++		t.Fatal("metadata in legacy view")
++	}
++	body := get("?view=upcoming&limit=1")
++	var result struct {
++		Page struct {
++			Next string `json:"next_cursor"`
++		} `json:"page"`
++	}
++	if err := json.Unmarshal([]byte(body), &result); err != nil || result.Page.Next == "" || !strings.Contains(body, "queue_release") {
++		t.Fatal(body, err)
++	}
++	cursor := "&cursor=" + url.QueryEscape(result.Page.Next)
++	get("?view=upcoming&limit=1" + cursor)
++	if f.filter.Before == nil || !f.filter.Before.Undated {
++		t.Fatal("lost undated position")
++	}
++	for _, filter := range []string{"?view=in_progress", "?view=actionable", "?view=upcoming&q=other", "?view=upcoming&media_type=series"} {
++		requireProblem(t, do(t, h, "GET", path+filter+cursor, "", actingRequestAdmin), TypeInvalidCursor)
++	}
++}
+diff --git a/internal/backup/tables.go b/internal/backup/tables.go
+index ead65c26baf16fc07c630ea945bfea77f1893faf..563d527d19c73b35c7afb3151814568bbe0928a5 100644
+--- a/internal/backup/tables.go
++++ b/internal/backup/tables.go
+@@ -53,6 +53,8 @@ var loggedTables = []string{"activity_log", "operational_logs", "policy_decision
+ 	// Provisioning status and placement from the current deployment must not
+ 	// be replayed by a restored backup.
+ 	tablePluginProvisionStatus, "plugin_provision_placement",
++	// Admin release evidence is rebuilt from the request and provider after restore.
++	"krickrox_request_release",
+ 	// Plugin builds for other platforms: a server fetches its own again
+ 	// from the catalog.
+ 	"plugin_platform_archives",
+diff --git a/internal/metadata/tmdb/client.go b/internal/metadata/tmdb/client.go
+index a8d2d13050c87ff8d4ee1b9242c63e4b81009b0e..2bdf10b0059666cfd741bd22ccfb01716e98b545 100644
+--- a/internal/metadata/tmdb/client.go
++++ b/internal/metadata/tmdb/client.go
+@@ -1083,6 +1083,16 @@ func (c *Client) WatchProviders(ctx context.Context, mediaType, region string) (
+ // A detail is cached for mediaDetailCacheTTL, and concurrent callers for one
+ // title share a fetch. Each caller gets its own copy.
+ func (c *Client) GetMediaDetail(ctx context.Context, mediaType string, id int) (*MediaDetail, error) {
++	return c.mediaDetail(ctx, mediaType, id, true)
++}
++
++// GetReleaseDetail uses the detail cache and configured limiter. On a cache miss
++// the worker owns the fetch, so cancellation also ends the underlying HTTP call.
++func (c *Client) GetReleaseDetail(ctx context.Context, mediaType string, id int) (*MediaDetail, error) {
++	return c.mediaDetail(ctx, mediaType, id, false)
++}
++
++func (c *Client) mediaDetail(ctx context.Context, mediaType string, id int, shared bool) (*MediaDetail, error) {
+ 	if id <= 0 {
+ 		return nil, fmt.Errorf("tmdb: media id must be > 0 (got %d)", id)
+ 	}
+@@ -1117,6 +1127,20 @@ func (c *Client) GetMediaDetail(ctx context.Context, mediaType string, id int) (
+ 			return cloneMediaDetail(cached), nil
+ 		}
+ 	}
++	load := func(fetchCtx context.Context) (*MediaDetail, error) {
++		detail, err := fetch(fetchCtx)
++		if err != nil {
++			return nil, err
++		}
++		if c.mediaDetailCache != nil {
++			c.mediaDetailCache.Set(cacheKey, detail, mediaDetailCacheTTL)
++		}
++		return detail, nil
++	}
++	if !shared {
++		d, err := load(ctx)
++		return cloneMediaDetail(d), err
++	}
+ 	// DoChan + select for the same reason as cachedCertification: the shared
+ 	// fetch survives any one caller's disconnect, and each caller stops
+ 	// waiting on its own cancellation.
+@@ -1128,14 +1152,7 @@ func (c *Client) GetMediaDetail(ctx context.Context, mediaType string, id int) (
+ 		}
+ 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedFetchTimeout)
+ 		defer cancel()
+-		detail, err := fetch(fetchCtx)
+-		if err != nil {
+-			return nil, err
+-		}
+-		if c.mediaDetailCache != nil {
+-			c.mediaDetailCache.Set(cacheKey, detail, mediaDetailCacheTTL)
+-		}
+-		return detail, nil
++		return load(fetchCtx)
+ 	})
+ 	select {
+ 	case <-ctx.Done():
+@@ -1160,6 +1177,7 @@ func cloneMediaDetail(detail *MediaDetail) *MediaDetail {
+ 	}
+ 	cloned := *detail
+ 	cloned.Genres = slices.Clone(detail.Genres)
++	cloned.Releases = slices.Clone(detail.Releases)
+ 	if detail.Certifications != nil {
+ 		cloned.Certifications = make(map[string][]string, len(detail.Certifications))
+ 		for country, certs := range detail.Certifications {
+@@ -1200,6 +1218,7 @@ func normalizeMovieDetail(resp *movieDetailResponse) *MediaDetail {
+ 		Status:           resp.Status,
+ 		Homepage:         resp.Homepage,
+ 		ContentRating:    pickMovieCertification(resp.ReleaseDates),
++		Releases:         movieReleases(resp.ReleaseDates),
+ 		USCertification:  pickUSMovieCertification(resp.ReleaseDates),
+ 		Certifications:   movieCertifications(resp.ReleaseDates),
+ 		OriginalLanguage: resp.OriginalLanguage,
+diff --git a/internal/metadata/tmdb/request_release.go b/internal/metadata/tmdb/request_release.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7865f54a5f6ea27fa35900a3dc9b11f29478ff1
+--- /dev/null
++++ b/internal/metadata/tmdb/request_release.go
+@@ -0,0 +1,22 @@
++package tmdb
++
++// Release retains only country, distribution channel and calendar evidence.
++type Release struct {
++	Country string
++	Type    int
++	Date    string
++}
++
++func movieReleases(response *releaseDatesResponse) []Release {
++	var out []Release
++	if response != nil {
++		for _, country := range response.Results {
++			for _, entry := range country.ReleaseDates {
++				if entry.Type >= 2 && entry.Type <= 5 {
++					out = append(out, Release{country.ISO3166, entry.Type, entry.ReleaseDate})
++				}
++			}
++		}
++	}
++	return out
++}
+diff --git a/internal/metadata/tmdb/request_release_test.go b/internal/metadata/tmdb/request_release_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..e2f975795c2869e666e598657e343eedef9116d4
+--- /dev/null
++++ b/internal/metadata/tmdb/request_release_test.go
+@@ -0,0 +1,53 @@
++package tmdb
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++)
++
++func TestUpcomingMovieDetailClone(t *testing.T) {
++	d := normalizeMovieDetail(&movieDetailResponse{ReleaseDates: &releaseDatesResponse{Results: []releaseDatesCountryEntry{
++		{ISO3166: "US", ReleaseDates: []releaseDateEntry{{Type: 3, Certification: "PG"}, {Type: 4, ReleaseDate: "2027-01-04"}}},
++	}}})
++	if len(d.Releases) != 2 || d.USCertification != "PG" {
++		t.Fatal("missing release evidence or rating")
++	}
++	cloneMediaDetail(d).Releases[1].Date = "changed"
++	if d.Releases[1].Date != "2027-01-04" {
++		t.Fatal("shared cached evidence")
++	}
++}
++
++type releaseLimiter struct{ started, stopped chan struct{} }
++
++func (l releaseLimiter) Wait(ctx context.Context) error {
++	close(l.started)
++	<-ctx.Done()
++	close(l.stopped)
++	return ctx.Err()
++}
++
++func TestUpcomingCancellation(t *testing.T) {
++	limiter := releaseLimiter{make(chan struct{}), make(chan struct{})}
++	c := NewClientWithLimiter("fixture", limiter)
++	ctx, cancel := context.WithCancel(t.Context())
++	defer cancel()
++	done := make(chan error, 1)
++	go func() { _, err := c.GetReleaseDetail(ctx, "movie", 12); done <- err }()
++	select {
++	case <-limiter.started:
++	case <-time.After(3 * time.Second):
++		t.Fatal("missing lookup")
++	}
++	cancel()
++	select {
++	case <-limiter.stopped:
++	case <-time.After(3 * time.Second):
++		t.Fatal("lookup outlived worker")
++	}
++	if err := <-done; !errors.Is(err, context.Canceled) {
++		t.Fatal(err)
++	}
++}
+diff --git a/internal/metadata/tmdb/types.go b/internal/metadata/tmdb/types.go
+index 612fc97ac4c253d827a1a67a9785865dd1f3586e..f353fa2cae49226da5a5ccd8ce5d07fbcc2868f2 100644
+--- a/internal/metadata/tmdb/types.go
++++ b/internal/metadata/tmdb/types.go
+@@ -230,6 +230,7 @@ type apiError struct {
+ // MediaType is Silo-facing: "movie" or "series". Series-specific fields are
+ // zero-valued for movies and vice versa.
+ type MediaDetail struct {
++	Releases      []Release `json:"-"`
+ 	MediaType     string
+ 	ID            int
+ 	IMDbID        string
+diff --git a/internal/requests/queue_release.go b/internal/requests/queue_release.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..721a3527d14de421087aae428fa9d9a8580bb80c
+--- /dev/null
++++ b/internal/requests/queue_release.go
+@@ -0,0 +1,54 @@
++package requests
++
++import (
++	"strconv"
++	"time"
++)
++
++// QueueRelease describes a server-day estimate, never a lifecycle transition.
++type QueueRelease struct {
++	Kind         string `json:"kind" doc:"digital, physical, series, season, home_tbd, series_tbd, season_tbd or unknown"`
++	EligibleOn   string `json:"eligible_on,omitempty" format:"date"`
++	AsOfDay      string `json:"as_of_day" format:"date"`
++	DaysUntil    *int   `json:"days_until,omitempty"`
++	SeasonNumber int    `json:"season_number,omitempty"`
++	Waiting      bool   `json:"waiting"`
++}
++
++// The projection is one-to-one. A stale observation or a changed scope
++// behaves exactly like an absent row. A live transfer wins even if the
++// request aggregate has not caught up. Never join the individual targets.
++const queueRows = ` FROM (
++ SELECT m.*, p.eligible_on, p.season_number, COALESCE(p.kind,'unknown') AS release_kind,
++        $1::text::date AS server_day, p.checked_at AS evidence_time,
++        COALESCE(m.status IN ('approved','queued') AND
++          (p.eligible_on > $1::text::date OR p.kind IN ('home_tbd','series_tbd','season_tbd'))
++          AND NOT EXISTS (
++            SELECT 1 FROM media_request_targets t WHERE t.request_id=m.id
++             AND (t.status='downloading' OR (t.status='queued' AND t.download_phase IS NOT NULL))
++          ), false) AS waiting
++ FROM media_requests m
++ LEFT JOIN krickrox_request_release p ON p.request_id=m.id AND p.region=$2
++   AND p.scope=m.seasons AND p.tmdb_id=m.tmdb_id AND p.media_type=m.media_type
++   AND p.fresh_until>$3 AND (p.tbd_until IS NULL OR p.tbd_until>$1::text::date)
++) AS queue `
++
++const queueColumns = `, jsonb_strip_nulls(jsonb_build_object(
++ 'kind',release_kind,'eligible_on',eligible_on,'season_number',season_number,
++ 'as_of_day',server_day,'days_until',eligible_on-server_day,'waiting',waiting))`
++
++func queueArgs(now time.Time) []any {
++	return []any{releaseDay(now, time.Local), releaseRegion, now}
++}
++
++// The undated bucket follows every dated row and has its own seek position.
++func upcomingSeek(key RequestPageKey, args []any) (string, []any) {
++	args = append(args, key.CreatedAt, key.ID)
++	older := "(created_at,id) < ($" + strconv.Itoa(len(args)-1) + ",$" + strconv.Itoa(len(args)) + ")"
++	if key.Undated {
++		return "(eligible_on IS NULL AND " + older + ")", args
++	}
++	args = append(args, key.EligibleOn)
++	day := "$" + strconv.Itoa(len(args)) + "::text::date"
++	return "(eligible_on IS NULL OR eligible_on > " + day + " OR (eligible_on = " + day + " AND " + older + "))", args
++}
+diff --git a/internal/requests/release.go b/internal/requests/release.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..3823801ea46b9bcd3d77601502240dbe37a8d500
+--- /dev/null
++++ b/internal/requests/release.go
+@@ -0,0 +1,151 @@
++package requests
++
++import (
++	"time"
++
++	"github.com/Silo-Server/silo-server/internal/metadata/tmdb"
++)
++
++// No server setting selects a home-release territory. Language and the
++// television guide's time zone are unrelated to the request calendar.
++const releaseRegion = "US"
++
++func releaseDay(now time.Time, zone *time.Location) string {
++	if zone == nil {
++		zone = time.UTC
++	}
++	return now.In(zone).Format(time.DateOnly)
++}
++
++// Keep the provider's calendar date even when midnight carries an offset.
++func calendarDate(value string) string {
++	if t, err := time.Parse(time.DateOnly, value); err == nil && t.Year() > 0 {
++		return value
++	}
++	if t, err := time.Parse(time.RFC3339, value); err == nil && t.Year() > 0 {
++		return t.Format(time.DateOnly)
++	}
++	return ""
++}
++
++type releaseEvidence struct {
++	Kind   string
++	Date   string
++	Until  string
++	Season int
++}
++
++// A zero result means we cannot rule out availability. An error contacting
++// the provider is handled separately and does not reset a good observation.
++func resolveRelease(r Request, d *tmdb.MediaDetail, counts map[int]SeasonCounts, region, day string) releaseEvidence {
++	if d == nil {
++		return releaseEvidence{}
++	}
++	if r.MediaType == MediaTypeMovie {
++		return movieRelease(d, region, day)
++	}
++	if r.MediaType != MediaTypeSeries {
++		return releaseEvidence{}
++	}
++	if len(r.Seasons) == 0 {
++		date := d.FirstAirDate
++		if date == "" {
++			for _, s := range d.Seasons {
++				if s.Number == 1 {
++					date = s.AirDate
++					break
++				}
++			}
++		}
++		if valid := calendarDate(date); valid != "" {
++			return releaseEvidence{Kind: "series", Date: valid}
++		}
++		if date == "" && preRelease(d.Status) {
++			return releaseEvidence{Kind: "series_tbd"}
++		}
++		return releaseEvidence{}
++	}
++	var next releaseEvidence
++	for _, n := range r.Seasons {
++		c := counts[n]
++		if c.Have > 0 && c.Aired == 0 {
++			return releaseEvidence{}
++		}
++		if seasonDelivered(c, false) {
++			continue
++		}
++		var start string
++		found := false
++		for _, season := range d.Seasons {
++			if season.Number == n {
++				start = season.AirDate
++				found = true
++				break
++			}
++		}
++		if !found {
++			return releaseEvidence{}
++		}
++		date := calendarDate(start)
++		if date == "" {
++			if c.Aired > 0 || start != "" || !preRelease(d.Status) || d.FirstAirDate != "" && calendarDate(d.FirstAirDate) <= day {
++				return releaseEvidence{}
++			}
++			if next.Kind == "" {
++				next = releaseEvidence{Kind: "season_tbd", Season: n}
++			}
++			continue
++		}
++		if c.Aired > 0 && date > day {
++			return releaseEvidence{}
++		}
++		if next.Date == "" || date < next.Date {
++			next = releaseEvidence{Kind: "season", Season: n, Date: date}
++		}
++	}
++	return next
++}
++
++func preRelease(status string) bool {
++	switch status {
++	case "Planned", "In Production", "Post Production", "Pilot":
++		return true
++	}
++	return false
++}
++
++func movieRelease(d *tmdb.MediaDetail, region, day string) releaseEvidence {
++	if len(region) != 2 {
++		return releaseEvidence{}
++	}
++	var first releaseEvidence
++	var theatrical string
++	for _, v := range d.Releases {
++		if v.Country != region || v.Type < 2 || v.Type > 5 {
++			continue
++		}
++		date := calendarDate(v.Date)
++		if date == "" {
++			return releaseEvidence{}
++		}
++		if v.Type <= 3 {
++			if theatrical == "" || date < theatrical {
++				theatrical = date
++			}
++			continue
++		}
++		if first.Date == "" || date < first.Date || date == first.Date && v.Type == 4 {
++			first = releaseEvidence{Kind: "digital", Date: date}
++			if v.Type == 5 {
++				first.Kind = "physical"
++			}
++		}
++	}
++	if first.Date != "" {
++		return first
++	}
++	if theatrical > day || theatrical == "" && preRelease(d.Status) {
++		return releaseEvidence{Kind: "home_tbd", Until: theatrical}
++	}
++	return releaseEvidence{}
++}
+diff --git a/internal/requests/release_refresh.go b/internal/requests/release_refresh.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..7e394533f75128b8639874fb5240b047ffec37d5
+--- /dev/null
++++ b/internal/requests/release_refresh.go
+@@ -0,0 +1,218 @@
++package requests
++
++import (
++	"context"
++	"encoding/json"
++	"errors"
++	"hash/crc32"
++	"log/slog"
++	"sync/atomic"
++	"time"
++
++	"golang.org/x/sync/errgroup"
++
++	"github.com/Silo-Server/silo-server/internal/database/pglock"
++	"github.com/Silo-Server/silo-server/internal/metadata/tmdb"
++)
++
++// This lock is independent of submission, target writes and download polling.
++// The task invokes us only after releasing its reconciliation locks.
++const requestReleaseLock int64 = 0x4b5252454c454153
++
++type releaseJob struct {
++	Request
++	Failures int
++	Expired  bool
++}
++
++// Alternate missing rows with overdue checks. Limit the result before making
++// provider calls, and release the query connection before starting either worker.
++func (r *Repository) releaseJobs(ctx context.Context, now time.Time) ([]releaseJob, error) {
++	rows, err := r.pool.Query(ctx, `
++ SELECT m.id,m.media_type,m.tmdb_id,m.seasons,m.imdb_id,m.tvdb_id,
++        COALESCE(p.failures,0),COALESCE(p.fresh_until <= $1,false)
++ FROM media_requests m
++ LEFT JOIN krickrox_request_release p ON m.id=p.request_id
++ WHERE m.outcome='active' AND m.status IN ('approved','queued')
++   AND (p.request_id IS NULL OR p.next_check_at <= $1 OR p.region<>$2
++        OR p.scope<>m.seasons OR p.media_type<>m.media_type OR p.tmdb_id<>m.tmdb_id)
++ ORDER BY row_number() OVER (PARTITION BY p.request_id IS NULL ORDER BY p.next_check_at,m.created_at,m.id),
++          p.request_id IS NULL DESC
++ LIMIT 25`, now, releaseRegion)
++	if err != nil {
++		return nil, err
++	}
++	defer rows.Close()
++	var jobs []releaseJob
++	for rows.Next() {
++		var j releaseJob
++		if err := rows.Scan(&j.ID, &j.MediaType, &j.TMDBID, &j.Seasons, &j.IMDbID, &j.TVDBID, &j.Failures, &j.Expired); err != nil {
++			return nil, err
++		}
++		jobs = append(jobs, j)
++	}
++	return jobs, rows.Err()
++}
++
++func (s *Service) RefreshRequestReleases(ctx context.Context) {
++	r, ok := s.store.(*Repository)
++	if !ok || s.tmdb == nil {
++		return
++	}
++	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
++	defer cancel()
++	lock, held, err := pglock.TryAcquire(ctx, r.pool, requestReleaseLock)
++	if err != nil {
++		slog.WarnContext(ctx, "Request release lock unavailable")
++		return
++	}
++	if !held {
++		return
++	}
++	defer func() {
++		if err := lock.Release(context.WithoutCancel(ctx)); err != nil {
++			slog.WarnContext(ctx, "Request release lock cleanup failed")
++		}
++	}()
++	now := s.now()
++	jobs, err := r.releaseJobs(ctx, now)
++	if err != nil {
++		slog.WarnContext(ctx, "Cannot read due request releases")
++		return
++	}
++	var checked, failed, expired, unknown atomic.Int32
++	var group errgroup.Group
++	group.SetLimit(2)
++	for _, job := range jobs {
++		if ctx.Err() != nil {
++			break
++		}
++		group.Go(func() error {
++			if job.Expired {
++				expired.Add(1)
++			}
++			evidence, progress, err := s.releaseLookup(ctx, job, now)
++			if err == nil && evidence.Kind == "" {
++				unknown.Add(1)
++			}
++			if saveErr := r.saveRelease(ctx, job, evidence, progress, now, err != nil); saveErr != nil || err != nil {
++				failed.Add(1)
++			} else {
++				checked.Add(1)
++			}
++			return nil
++		})
++	}
++	_ = group.Wait()
++	if len(jobs) > 0 {
++		slog.InfoContext(ctx, "Request release refresh", "checked", checked.Load(), "failed", failed.Load(), "expired", expired.Load(), "unknown", unknown.Load())
++	}
++}
++
++func (s *Service) releaseLookup(ctx context.Context, j releaseJob, now time.Time) (releaseEvidence, []SeasonProgress, error) {
++	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
++	defer cancel()
++	var counts map[int]SeasonCounts
++	if j.MediaType == MediaTypeSeries {
++		if s.presence == nil {
++			return releaseEvidence{}, nil, errors.New("missing presence resolver")
++		}
++		matches, err := s.lookupPresence(ctx, j.MediaType, []PresenceCandidate{requestPresenceCandidate(j.Request)})
++		if err != nil {
++			return releaseEvidence{}, nil, err
++		}
++		match := matches[j.TMDBID]
++		if match.Available && len(j.Seasons) == 0 {
++			return releaseEvidence{}, nil, nil
++		}
++		counts, err = s.seasonCounts(ctx, match)
++		if err != nil {
++			return releaseEvidence{}, nil, err
++		}
++		if match.Available && counts == nil {
++			return releaseEvidence{}, nil, errors.New("missing season availability")
++		}
++	}
++	progress := seasonProgress(j.Seasons, counts)
++	getDetail := s.tmdb.GetMediaDetail
++	if client, ok := s.tmdb.(*tmdb.Client); ok {
++		getDetail = client.GetReleaseDetail
++	}
++	d, err := getDetail(ctx, tmdbMediaType(j.MediaType), j.TMDBID)
++	if err != nil {
++		return releaseEvidence{}, progress, err
++	}
++	return resolveRelease(j.Request, d, counts, releaseRegion, releaseDay(now, time.Local)), progress, nil
++}
++
++func nextReleaseCheck(now time.Time, e releaseEvidence, failures int, requestID string) time.Time {
++	if failures > 0 {
++		backoff := min(6*time.Hour, (5*time.Minute)<<min(failures-1, 7))
++		// Spread retries over two minutes, consistently across nodes.
++		jitter := crc32.ChecksumIEEE([]byte(requestID)) % 120
++		return now.Add(backoff + time.Duration(jitter)*time.Second)
++	}
++	next := now.Add(24 * time.Hour)
++	for _, d := range []string{e.Date, e.Until} {
++		if at, err := time.ParseInLocation(time.DateOnly, d, time.Local); err == nil && at.After(now) && at.Sub(now) <= 48*time.Hour {
++			next = now.Add(6 * time.Hour)
++			if at.Before(next) {
++				next = at
++			}
++		}
++	}
++	return next
++}
++
++func (r *Repository) saveRelease(ctx context.Context, j releaseJob, e releaseEvidence, progress []SeasonProgress, now time.Time, failed bool) error {
++	failures := 0
++	if failed {
++		failures = j.Failures + 1
++	}
++	if e.Kind == "" {
++		e.Kind = "unknown"
++	}
++	// A brief outage may extend the retry schedule, never the evidence
++	// lifetime. A different scope or missing presence must fail open.
++	next := nextReleaseCheck(now, e, failures, j.ID)
++	snapshot, _ := json.Marshal(progress) // SeasonProgress contains only integers.
++	if failed && progress != nil {
++		result, err := r.pool.Exec(ctx, `
++   UPDATE krickrox_request_release
++   SET next_check_at=$2,failures=$3
++   WHERE request_id=$1 AND region=$4 AND tmdb_id=$5 AND media_type=$6
++     AND scope=$7 AND presence=$8::jsonb AND checked_at<=$9`,
++			j.ID, next, failures, releaseRegion, j.TMDBID, j.MediaType, j.Seasons, snapshot, now)
++		if err != nil || result.RowsAffected() > 0 {
++			return err
++		}
++	}
++	_, err := r.pool.Exec(ctx, `
++ INSERT INTO krickrox_request_release AS old
++ (request_id,region,tmdb_id,media_type,scope,presence,kind,eligible_on,tbd_until,season_number,checked_at,next_check_at,fresh_until,failures)
++ SELECT id,$2,tmdb_id,media_type,seasons,$6::jsonb,$7,NULLIF($8,'')::date,NULLIF($9,'')::date,NULLIF($10::integer,0),
++        $11,$12,$13,$14
++ FROM media_requests WHERE id=$1 AND tmdb_id=$3 AND media_type=$4 AND seasons=$5
++ AND outcome='active' AND status IN ('approved','queued')
++ ON CONFLICT(request_id) DO UPDATE SET
++  (region,tmdb_id,media_type,scope,presence,next_check_at,failures)=
++  (excluded.region,excluded.tmdb_id,excluded.media_type,excluded.scope,excluded.presence,excluded.next_check_at,excluded.failures),
++  (kind,eligible_on,tbd_until,season_number,checked_at,fresh_until)=
++  (excluded.kind,excluded.eligible_on,excluded.tbd_until,excluded.season_number,excluded.checked_at,excluded.fresh_until)
++ WHERE old.checked_at<=excluded.checked_at`, j.ID, releaseRegion, j.TMDBID, j.MediaType, j.Seasons, snapshot, e.Kind, e.Date, e.Until, e.Season, now, next, now.Add(72*time.Hour), failures)
++	return err
++}
++
++// Advance checked_at as a write barrier. A provider call that began before
++// this import must not make its older season snapshot fresh again.
++func (r *Repository) invalidateSeasonEvidence(ctx context.Context, observed map[string][]SeasonProgress) {
++	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
++	defer cancel()
++	_, err := r.pool.Exec(ctx, `
++ UPDATE krickrox_request_release p SET checked_at=clock_timestamp(),fresh_until=now(),next_check_at=now()
++ FROM jsonb_each($1::jsonb) AS seen(id,counts)
++ WHERE p.request_id=seen.id AND p.presence<>seen.counts AND p.fresh_until>now()`, observed)
++	if err != nil {
++		slog.WarnContext(ctx, "Cannot invalidate changed season evidence")
++	}
++}
+diff --git a/internal/requests/repository.go b/internal/requests/repository.go
+index 1ead68c011d3eae5fd68961594f5a5e8e44bfd65..fd539d1022b950d06abccb8cb757a807ee019e90 100644
+--- a/internal/requests/repository.go
++++ b/internal/requests/repository.go
+@@ -715,15 +715,15 @@ func (r *Repository) SetExternalIDs(ctx context.Context, id string, tvdbID int,
+ 
+ func (r *Repository) ListMine(ctx context.Context, userID int, filter ListFilter) ([]*Request, error) {
+ 	sqlText, args := buildRequestListSQL("requested_by_user_id = $1", []any{userID}, filter)
+-	return r.listRequests(ctx, sqlText, args)
++	return r.listRequests(ctx, sqlText, args, false)
+ }
+ 
+ func (r *Repository) ListAdmin(ctx context.Context, filter ListFilter) ([]*Request, error) {
+ 	sqlText, args := buildRequestListSQL("true", nil, filter)
+-	return r.listRequests(ctx, sqlText, args)
++	return r.listRequests(ctx, sqlText, args, splitView(filter.View))
+ }
+ 
+-func (r *Repository) listRequests(ctx context.Context, sqlText string, args []any) ([]*Request, error) {
++func (r *Repository) listRequests(ctx context.Context, sqlText string, args []any, split bool) ([]*Request, error) {
+ 	rows, err := r.pool.Query(ctx, sqlText, args...)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("list requests: %w", err)
+@@ -731,7 +731,7 @@ func (r *Repository) listRequests(ctx context.Context, sqlText string, args []an
+ 	defer rows.Close()
+ 	var out []*Request
+ 	for rows.Next() {
+-		req, err := scanRequest(rows)
++		req, err := scanRequestFields(rows, split)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+@@ -1559,6 +1559,14 @@ func (r *Repository) recordEvent(ctx context.Context, exec requestExecutor, requ
+ }
+ 
+ func buildRequestListSQL(baseCondition string, baseArgs []any, filter ListFilter) (string, []any) {
++	selection, order := requestSelectSQL(), "created_at DESC, id DESC"
++	if splitView(filter.View) {
++		baseArgs = queueArgs(time.Now())
++		selection = "SELECT " + requestColumns() + queueColumns + queueRows
++		if filter.View == AdminViewUpcoming {
++			order = "eligible_on ASC NULLS LAST, " + order
++		}
++	}
+ 	args := append([]any(nil), baseArgs...)
+ 	conditions := []string{baseCondition}
+ 	if filter.Status != "" {
+@@ -1597,7 +1605,11 @@ func buildRequestListSQL(baseCondition string, baseArgs []any, filter ListFilter
+ 		}
+ 		conditions = append(conditions, cond)
+ 	}
+-	if filter.Before != nil {
++	if filter.Before != nil && filter.View == AdminViewUpcoming {
++		var seek string
++		seek, args = upcomingSeek(*filter.Before, args)
++		conditions = append(conditions, seek)
++	} else if filter.Before != nil {
+ 		args = append(args, filter.Before.CreatedAt, filter.Before.ID)
+ 		conditions = append(conditions, "(created_at, id) < ($"+strconv.Itoa(len(args)-1)+", $"+strconv.Itoa(len(args))+")")
+ 	}
+@@ -1610,9 +1622,9 @@ func buildRequestListSQL(baseCondition string, baseArgs []any, filter ListFilter
+ 		offset = 0
+ 	}
+ 	args = append(args, limit, offset)
+-	return requestSelectSQL() + `
++	return selection + `
+ 		WHERE ` + strings.Join(conditions, " AND ") + `
+-		ORDER BY created_at DESC, id DESC
++		ORDER BY ` + order + `
+ 		LIMIT $` + strconv.Itoa(len(args)-1) + ` OFFSET $` + strconv.Itoa(len(args)), args
+ }
+ 
+@@ -1622,9 +1634,15 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+ 
+ // adminViewSQL holds each admin view's condition; CountAdminViews counts
+ // with the same ones.
++const legacyProgress = "(outcome = 'active' AND status IN ('approved', 'queued', 'downloading'))"
++
++func splitView(view AdminView) bool { return view == AdminViewActionable || view == AdminViewUpcoming }
++
+ var adminViewSQL = map[AdminView]string{
+ 	AdminViewNeedsApproval: "(outcome = 'active' AND status = 'pending')",
+-	AdminViewInProgress:    "(outcome = 'active' AND status IN ('approved', 'queued', 'downloading'))",
++	AdminViewInProgress:    legacyProgress,
++	AdminViewUpcoming:      legacyProgress + " AND waiting",
++	AdminViewActionable:    legacyProgress + " AND NOT waiting",
+ 	AdminViewFailed:        "(outcome = 'failed')",
+ 	AdminViewDone:          "((outcome = 'active' AND status = 'completed') OR outcome IN ('declined', 'cancelled'))",
+ }
+@@ -1636,12 +1654,16 @@ func adminViewCondition(view AdminView) string {
+ // CountAdminViews counts the requests in each admin view.
+ func (r *Repository) CountAdminViews(ctx context.Context) (AdminViewCounts, error) {
+ 	var c AdminViewCounts
++	args := queueArgs(time.Now())
+ 	err := r.pool.QueryRow(ctx, `
+-		SELECT count(*) FILTER (WHERE `+adminViewSQL[AdminViewNeedsApproval]+`),
++		SELECT $1::text, count(*) FILTER (WHERE `+adminViewSQL[AdminViewNeedsApproval]+`),
+ 		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewInProgress]+`),
+ 		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewFailed]+`),
+-		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewDone]+`)
+-		FROM media_requests`).Scan(&c.NeedsApproval, &c.InProgress, &c.Failed, &c.Done)
++		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewDone]+`),
++ count(*) FILTER (WHERE `+adminViewSQL[AdminViewUpcoming]+`),
++ count(*) FILTER (WHERE `+adminViewSQL[AdminViewActionable]+`),
++ concat(max(updated_at), '/', max(evidence_time))
++ `+queueRows, args...).Scan(&c.AsOfDay, &c.NeedsApproval, &c.InProgress, &c.Failed, &c.Done, &c.Upcoming, &c.Actionable, &c.Revision)
+ 	if err != nil {
+ 		return AdminViewCounts{}, fmt.Errorf("count admin request views: %w", err)
+ 	}
+@@ -1716,11 +1738,15 @@ type requestScanner interface {
+ }
+ 
+ func scanRequest(row requestScanner) (*Request, error) {
++	return scanRequestFields(row, false)
++}
++
++func scanRequestFields(row requestScanner, split bool) (*Request, error) {
+ 	var req Request
+ 	var tvdbID, year sql.NullInt64
+ 	var approvedAt, completedAt, submitLeaseUntil, nextSubmitAt sql.NullTime
+ 	var rawFacts, rawDetails []byte
+-	if err := row.Scan(
++	fields := []any{
+ 		&req.ID,
+ 		&req.Provider,
+ 		&req.MediaType,
+@@ -1752,7 +1778,11 @@ func scanRequest(row requestScanner) (*Request, error) {
+ 		&rawDetails,
+ 		&req.GrantedAppKeyID,
+ 		&req.GrantedAppName,
+-	); err != nil {
++	}
++	if split {
++		fields = append(fields, &req.QueueRelease)
++	}
++	if err := row.Scan(fields...); err != nil {
+ 		return nil, err
+ 	}
+ 	if err := json.Unmarshal(rawDetails, &req.SeasonDetails); err != nil {
+diff --git a/internal/requests/service.go b/internal/requests/service.go
+index 9756e605250c706f3421fa7c8dff69833580e1be..2e8ea42495d6bef739aa229901ff3a1c16532c7b 100644
+--- a/internal/requests/service.go
++++ b/internal/requests/service.go
+@@ -3002,6 +3002,14 @@ func (s *Service) presentRequests(ctx context.Context, reqs []*Request) (map[str
+ 		}
+ 	}
+ 	out := make(map[string]bool, len(reqs))
++	observed := map[string][]SeasonProgress{}
++	// Reuse this pass's batched counts. A partial import can move a
++	// request either way before the next scheduled provider lookup.
++	defer func() {
++		if repo, ok := s.store.(*Repository); ok && len(observed) > 0 {
++			repo.invalidateSeasonEvidence(ctx, observed)
++		}
++	}()
+ 	// Season requests whose series is in the library, by series content ID.
+ 	seasonRequests := map[string][]*Request{}
+ 	for mediaType, group := range byType {
+@@ -3020,6 +3028,10 @@ func (s *Service) presentRequests(ctx context.Context, reqs []*Request) (map[str
+ 				continue
+ 			}
+ 			out[req.ID] = false
++			observed[req.ID] = seasonProgress(req.Seasons, nil)
++			if match.Available {
++				observed[req.ID] = nil
++			}
+ 			if match.Available && match.ContentID != "" {
+ 				seasonRequests[match.ContentID] = append(seasonRequests[match.ContentID], req)
+ 			}
+@@ -3036,6 +3048,7 @@ func (s *Service) presentRequests(ctx context.Context, reqs []*Request) (map[str
+ 	for series, group := range seasonRequests {
+ 		for _, req := range group {
+ 			progress := seasonProgress(req.Seasons, bySeries[series])
++			observed[req.ID] = progress
+ 			out[req.ID] = seasonsDelivered(progress, req.Status == StatusCompleted)
+ 		}
+ 	}
+diff --git a/internal/requests/types.go b/internal/requests/types.go
+index 036d7be14950fb30c44feb9a8b94d813c450ff1d..cd7d8f97ed76a2d9b124c9f9c3d4c8e2c1b16071 100644
+--- a/internal/requests/types.go
++++ b/internal/requests/types.go
+@@ -258,6 +258,8 @@ type EffectivePolicy struct {
+ }
+ 
+ type Request struct {
++	QueueRelease *QueueRelease `json:"-"`
++
+ 	GrantedAppKeyID      string    `json:"-"`
+ 	GrantedAppName       string    `json:"-"`
+ 	ID                   string    `json:"id"`
+@@ -548,8 +550,10 @@ type CreateRequestInput struct {
+ 
+ // RequestPageKey identifies the last emitted request in descending creation order.
+ type RequestPageKey struct {
+-	CreatedAt time.Time `json:"created_at"`
+-	ID        string    `json:"id"`
++	EligibleOn string    `json:"eligible_on,omitempty"`
++	Undated    bool      `json:"undated,omitempty"`
++	CreatedAt  time.Time `json:"created_at"`
++	ID         string    `json:"id"`
+ }
+ 
+ type ListFilter struct {
+@@ -581,6 +585,8 @@ const (
+ 	AdminViewNeedsApproval AdminView = "needs_approval"
+ 	// AdminViewInProgress: approved and on its way to the library.
+ 	AdminViewInProgress AdminView = "in_progress"
++	AdminViewUpcoming   AdminView = "upcoming"
++	AdminViewActionable AdminView = "actionable"
+ 	// AdminViewFailed: failed; Retry sends it again.
+ 	AdminViewFailed AdminView = "failed"
+ 	// AdminViewDone: completed, or closed by a decline or cancellation.
+@@ -590,7 +596,7 @@ const (
+ // Valid reports whether v names a view.
+ func (v AdminView) Valid() bool {
+ 	switch v {
+-	case AdminViewNeedsApproval, AdminViewInProgress, AdminViewFailed, AdminViewDone:
++	case AdminViewNeedsApproval, AdminViewInProgress, AdminViewUpcoming, AdminViewActionable, AdminViewFailed, AdminViewDone:
+ 		return true
+ 	}
+ 	return false
+@@ -598,6 +604,10 @@ func (v AdminView) Valid() bool {
+ 
+ // AdminViewCounts counts the requests in each admin view.
+ type AdminViewCounts struct {
++	Upcoming      int
++	Actionable    int
++	AsOfDay       string
++	Revision      string
+ 	NeedsApproval int
+ 	InProgress    int
+ 	Failed        int
+diff --git a/internal/requests/upcoming_db_test.go b/internal/requests/upcoming_db_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..50e45b2f752738a2319e572617167b0daf179df8
+--- /dev/null
++++ b/internal/requests/upcoming_db_test.go
+@@ -0,0 +1,199 @@
++package requests
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"testing"
++	"time"
++
++	"github.com/Silo-Server/silo-server/internal/database/pglock"
++	"github.com/Silo-Server/silo-server/internal/metadata/tmdb"
++)
++
++func TestUpcomingPartitionDB(t *testing.T) {
++	pool, prefix, account, _, _ := newRequestRowsDB(t)
++	ctx := t.Context()
++	repo := NewRepository(pool, nil)
++	exec := func(sql string, args ...any) {
++		t.Helper()
++		if _, err := pool.Exec(ctx, sql, args...); err != nil {
++			t.Fatal(err)
++		}
++	}
++	exec(`INSERT INTO media_requests(id,media_type,tmdb_id,title,status,requested_by_user_id,source)
++ SELECT $1::text||i,'movie',1800000000+i,$1::text||i,'queued',$2,CASE WHEN i%2=0 THEN 'watchlist' ELSE 'direct' END
++ FROM generate_series(1,125) i`, prefix, account)
++	exec(`INSERT INTO krickrox_request_release(request_id,region,tmdb_id,media_type,scope,presence,kind,eligible_on,checked_at,next_check_at,fresh_until)
++ SELECT id,'US',tmdb_id,media_type,seasons,'[]',CASE WHEN tmdb_id<=1800000050 THEN 'digital' ELSE 'home_tbd' END,
++ CASE WHEN tmdb_id<=1800000050 THEN date '9999-01-01'+(tmdb_id%2) END,now(),now(),now()+interval '1 day'
++ FROM media_requests WHERE requested_by_user_id=$1 AND tmdb_id<1800000125`, account)
++	exec(`INSERT INTO media_request_targets(request_id,quality,status,download_phase)
++ VALUES ($1,'1080p','queued','paused'),($1,'2160p','queued',NULL),($2,'1080p','failed','stalled'),($3,'1080p','downloading',NULL),($4,'1080p','queued','import_blocked')`, prefix+"1", prefix+"2", prefix+"3", prefix+"4")
++	exec(`UPDATE krickrox_request_release SET fresh_until=now() WHERE request_id=$1`, prefix+"5")
++	exec(`UPDATE krickrox_request_release SET eligible_on=$2::text::date WHERE request_id=$1`, prefix+"6", releaseDay(time.Now(), time.Local))
++	exec(`UPDATE media_requests SET status='downloading' WHERE id=$1`, prefix+"7")
++	counts, err := repo.CountAdminViews(ctx)
++	if err != nil || calendarDate(counts.AsOfDay) == "" || counts.Actionable+counts.Upcoming != counts.InProgress {
++		t.Fatalf("global partition %+v %v", counts, err)
++	}
++	seen := map[string]AdminView{}
++	var prev string
++	for _, view := range []AdminView{AdminViewUpcoming, AdminViewActionable} {
++		filter := ListFilter{View: view, Query: prefix, MediaType: MediaTypeMovie, RequestedByUserID: account, Limit: 11}
++		for {
++			rows, err := repo.ListAdmin(ctx, filter)
++			if err != nil {
++				t.Fatal(err)
++			}
++			for _, row := range rows {
++				if seen[row.ID] != "" || row.QueueRelease == nil || row.QueueRelease.Waiting != (view == AdminViewUpcoming) {
++					t.Fatalf("bad partition for %s", row.ID)
++				}
++				seen[row.ID] = view
++				if view == AdminViewUpcoming {
++					date := row.QueueRelease.EligibleOn
++					if date == "" {
++						date = "undated"
++					}
++					if date < prev {
++						t.Fatal("release order", date, prev)
++					}
++					prev = date
++				}
++			}
++			if len(rows) < filter.Limit {
++				break
++			}
++			last := rows[len(rows)-1]
++			key := &RequestPageKey{CreatedAt: last.CreatedAt, ID: last.ID}
++			if view == AdminViewUpcoming {
++				key.EligibleOn = last.QueueRelease.EligibleOn
++				key.Undated = key.EligibleOn == ""
++			}
++			filter.Before = key
++		}
++	}
++	for i := 1; i <= 125; i++ {
++		want := AdminViewUpcoming
++		if i == 1 || (i >= 3 && i <= 7) || i == 125 {
++			want = AdminViewActionable
++		}
++		if got := seen[fmt.Sprint(prefix, i)]; got != want {
++			t.Fatalf("row %d: %q want %q", i, got, want)
++		}
++	}
++	rows, err := repo.ListAdmin(ctx, ListFilter{View: AdminViewInProgress, Query: "1800000002", RequestedByUserID: account})
++	if err != nil || len(rows) != 1 || rows[0].QueueRelease != nil {
++		t.Fatal("legacy list", err, len(rows))
++	}
++}
++
++type releaseFixture struct {
++	TMDBClient
++	calls int
++	date  string
++}
++
++func (f *releaseFixture) GetMediaDetail(context.Context, string, int) (*tmdb.MediaDetail, error) {
++	f.calls++
++	if f.date == "" {
++		return nil, errors.New("unavailable")
++	}
++	return &tmdb.MediaDetail{Releases: []tmdb.Release{{Country: "US", Type: 4, Date: f.date}}}, nil
++}
++
++func TestUpcomingRefreshDB(t *testing.T) {
++	pool, prefix, account, _, _ := newRequestRowsDB(t)
++	ctx := t.Context()
++	repo := NewRepository(pool, nil)
++	fixture := &releaseFixture{date: "2099-01-02"}
++	s := NewService(repo, fixture, nil)
++	var stamp time.Time
++	if err := pool.QueryRow(ctx, `INSERT INTO media_requests(id,media_type,tmdb_id,title,status,requested_by_user_id)
++ VALUES ($1,'movie',1799999999,$1,'pending',$2) RETURNING updated_at`, prefix, account).Scan(&stamp); err != nil {
++		t.Fatal(err)
++	}
++	viewer := Viewer{IsAdmin: true, UserID: account}
++	check := func(view AdminView, want int) {
++		t.Helper()
++		calls := fixture.calls
++		rows, err := s.ListAdmin(ctx, viewer, ListFilter{View: view, RequestedByUserID: account})
++		if err != nil || len(rows) != want {
++			t.Fatalf("%s: %d %v", view, len(rows), err)
++		}
++		if _, err := s.CountAdminViews(ctx, viewer); err != nil || fixture.calls != calls {
++			t.Fatal("provider read on queue GET", err)
++		}
++	}
++	check(AdminViewNeedsApproval, 1)
++	exec := func(sql string) {
++		if _, err := pool.Exec(ctx, sql, prefix); err != nil {
++			t.Fatal(err)
++		}
++	}
++	exec("UPDATE media_requests SET status='approved' WHERE id=$1")
++	// A second node must not start a provider lookup while the lease is held.
++	lock, held, err := pglock.TryAcquire(ctx, pool, requestReleaseLock)
++	if err != nil || !held {
++		t.Fatal("release lease", err)
++	}
++	s.RefreshRequestReleases(ctx)
++	if err := lock.Release(ctx); err != nil || fixture.calls != 0 {
++		t.Fatal("second worker", err)
++	}
++	jobs, err := repo.releaseJobs(ctx, time.Now())
++	if err != nil {
++		t.Fatal(err)
++	}
++	var job releaseJob
++	for _, j := range jobs {
++		if j.ID == prefix {
++			job = j
++		}
++	}
++	if job.ID == "" {
++		t.Fatal("not due")
++	}
++	now := time.Now()
++	for _, date := range []string{"2099-01-02", "2099-04-01", "2099-01-01", ""} {
++		fixture.date = date
++		e, progress, err := s.releaseLookup(ctx, job, now)
++		if err := repo.saveRelease(ctx, job, e, progress, now, err != nil); err != nil {
++			t.Fatal(err)
++		}
++		check(AdminViewUpcoming, 1)
++		var stored string
++		if err := pool.QueryRow(ctx, "SELECT eligible_on::text FROM krickrox_request_release WHERE request_id=$1", prefix).Scan(&stored); err != nil || date != "" && stored != date {
++			t.Fatal(stored, err)
++		}
++		now = now.Add(time.Minute)
++	}
++	// Reconciliation on a second node notices a partial import while
++	// the first node is still waiting on a slow metadata response.
++	started := time.Now().Add(-time.Second)
++	exec("UPDATE krickrox_request_release SET checked_at=now()-interval '1 hour' WHERE request_id=$1")
++	repo.invalidateSeasonEvidence(ctx, map[string][]SeasonProgress{prefix: {{Season: 2, SeasonCounts: SeasonCounts{Have: 1}}}})
++	e := releaseEvidence{Kind: "digital", Date: "2099-01-01"}
++	if err := repo.saveRelease(ctx, job, e, []SeasonProgress{}, started, false); err != nil {
++		t.Fatal(err)
++	}
++	check(AdminViewActionable, 1)
++	if err := repo.saveRelease(ctx, job, e, []SeasonProgress{}, time.Now(), false); err != nil {
++		t.Fatal(err)
++	}
++	check(AdminViewUpcoming, 1)
++	exec("UPDATE media_requests SET outcome='failed' WHERE id=$1")
++	check(AdminViewFailed, 1)
++	exec("UPDATE media_requests SET outcome='active',status='queued' WHERE id=$1")
++	check(AdminViewUpcoming, 1)
++	exec("UPDATE media_requests SET outcome='cancelled' WHERE id=$1")
++	check(AdminViewDone, 1)
++	exec("UPDATE media_requests SET outcome='active',status='completed' WHERE id=$1")
++	check(AdminViewDone, 1)
++	var clean bool
++	if err := pool.QueryRow(ctx, `SELECT updated_at=$2 AND NOT EXISTS(SELECT 1 FROM media_request_events WHERE request_id=$1)
++ FROM media_requests WHERE id=$1`, prefix, stamp).Scan(&clean); err != nil || !clean {
++		t.Fatal("lifecycle changed", err)
++	}
++}
+diff --git a/internal/requests/upcoming_test.go b/internal/requests/upcoming_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a0909adf0af765133c8296d045132c26df3541d8
+--- /dev/null
++++ b/internal/requests/upcoming_test.go
+@@ -0,0 +1,68 @@
++package requests
++
++import (
++	"testing"
++	"time"
++
++	"github.com/Silo-Server/silo-server/internal/metadata/tmdb"
++)
++
++func TestUpcomingEvidence(t *testing.T) {
++	day := "2027-01-02"
++	movie := &tmdb.MediaDetail{Releases: []tmdb.Release{
++		{Country: "CA", Type: 4, Date: "2026-12-01"}, {Country: "US", Type: 4, Date: "2027-01-03T00:00:00.000Z"}, {Country: "US", Type: 5, Date: "2027-02-01"},
++	}}
++	film := Request{MediaType: MediaTypeMovie}
++	check := func(r Request, d *tmdb.MediaDetail, counts map[int]SeasonCounts, want releaseEvidence) {
++		t.Helper()
++		if got := resolveRelease(r, d, counts, "US", day); got != want {
++			t.Fatalf("got %+v, want %+v", got, want)
++		}
++	}
++	check(film, movie, nil, releaseEvidence{Kind: "digital", Date: "2027-01-03"})
++	movie.Releases[2].Date = "2027-01-01"
++	check(film, movie, nil, releaseEvidence{Kind: "physical", Date: "2027-01-01"})
++	movie.Releases = []tmdb.Release{{Country: "US", Type: 3, Date: "2027-02-01"}}
++	check(film, movie, nil, releaseEvidence{Kind: "home_tbd", Until: "2027-02-01"})
++	movie.Releases[0].Date = day
++	check(film, movie, nil, releaseEvidence{})
++	movie.Releases[0].Date = "2027-02-31"
++	check(film, movie, nil, releaseEvidence{})
++	series := Request{MediaType: MediaTypeSeries}
++	detail := &tmdb.MediaDetail{FirstAirDate: "2021-01-01", Seasons: []tmdb.SeasonSummary{{Number: 2, AirDate: "2025-01-02"}, {Number: 3, AirDate: "2027-02-01"}}}
++	check(series, detail, nil, releaseEvidence{Kind: "series", Date: "2021-01-01"})
++	series.Seasons = []int{2, 3}
++	counts := map[int]SeasonCounts{2: {Aired: 8, Have: 7}}
++	check(series, detail, counts, releaseEvidence{Kind: "season", Season: 2, Date: "2025-01-02"})
++	counts[2] = SeasonCounts{Aired: 8, Have: 8}
++	check(series, detail, counts, releaseEvidence{Kind: "season", Season: 3, Date: "2027-02-01"})
++	counts[3] = SeasonCounts{Have: 1, Upcoming: 7}
++	check(series, detail, counts, releaseEvidence{})
++	delete(counts, 3)
++	detail.Seasons = nil
++	check(series, detail, counts, releaseEvidence{})
++}
++
++func TestUpcomingCalendar(t *testing.T) {
++	zone, err := time.LoadLocation("America/New_York")
++	if err != nil {
++		t.Fatal(err)
++	}
++	at := time.Date(2027, 3, 15, 3, 59, 0, 0, time.UTC)
++	if releaseDay(at, zone) != "2027-03-14" || releaseDay(at.Add(time.Minute), zone) != "2027-03-15" {
++		t.Fatal("DST calendar rollover")
++	}
++}
++
++func TestUpcomingRetryWindow(t *testing.T) {
++	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
++	for failures, minimum := range map[int]time.Duration{1: 5 * time.Minute, 2: 10 * time.Minute, 20: 6 * time.Hour} {
++		first := nextReleaseCheck(now, releaseEvidence{}, failures, "fixture")
++		if delay := first.Sub(now); delay < minimum || delay >= minimum+2*time.Minute {
++			t.Fatalf("retry %d: %s", failures, delay)
++		}
++		if !first.Equal(nextReleaseCheck(now, releaseEvidence{}, failures, "fixture")) {
++			t.Fatal("retry changed across nodes")
++		}
++	}
++}
+diff --git a/internal/taskmanager/tasks/reconcile_requests.go b/internal/taskmanager/tasks/reconcile_requests.go
+index 702483e82d17753ae62d11fc6239a07a57f121c9..a161f02b434a9672fafe24dd030eb97c19b1b940 100644
+--- a/internal/taskmanager/tasks/reconcile_requests.go
++++ b/internal/taskmanager/tasks/reconcile_requests.go
+@@ -150,6 +150,11 @@ func (t *ReconcileRequestsTask) Execute(ctx context.Context, progress taskmanage
+ 		case reconcileLocksWaitedOut:
+ 			return fmt.Errorf("request download refresh held the request target write lock for over %s", requestTargetWriteWait)
+ 		}
++		// Defers run in reverse order. Do not hold reconciliation or target
++		// write locks during the independently bounded release lookup.
++		if refresher, ok := t.reconciler.(interface{ RefreshRequestReleases(context.Context) }); ok {
++			defer refresher.RefreshRequestReleases(ctx)
++		}
+ 		defer release()
+ 	}
+ 	result, err := t.reconciler.ReconcileRequests(ctx, t.limit)
+diff --git a/krickrox/catalog/catalog.py b/krickrox/catalog/catalog.py
+index 38438be063f4a60cc40b04ee714cc6f39c8fd7fb..db1309e9671f200d277bb8c3e2ccb5ee4a5e77be 100644
+--- a/krickrox/catalog/catalog.py
++++ b/krickrox/catalog/catalog.py
+@@ -12,14 +12,21 @@ def unique(pairs):
+ 
+ target = Path(sys.argv[1]) / "catalog/en.arb"
+ catalog = json.loads(target.read_text(), object_pairs_hook=unique)
+-labels = json.loads(Path(__file__).with_name("en.json").read_text(), object_pairs_hook=unique)
++upcoming = "--upcoming" in sys.argv[2:]
++directory = Path(__file__).parent
++if upcoming:
++    directory = directory / "upcoming"
++prefix = "web.admin.upcomingRequests." if upcoming else "web.admin.playbackPolicy."
++description = ("Web administrator request queue release estimates. " if upcoming else
++               "Web administrator playback policy controls and session diagnostics. ")
++labels = json.loads((directory / "en.json").read_text(), object_pairs_hook=unique)
+ for name, text in labels.items():
+-    key = "web.admin.playbackPolicy." + name
++    key = prefix + name
+     if key in catalog or "@" + key in catalog:
+         raise SystemExit(f"Check existing key {key} before merging")
+     catalog[key] = text
+     catalog["@" + key] = {
+-        "description": "Web administrator playback policy controls and session diagnostics. " + text,
++        "description": description + text,
+         "x-platforms": ["web"],
+     }
+ target.write_text(json.dumps(catalog, ensure_ascii=False, indent=2))
+diff --git a/krickrox/catalog/upcoming/en.json b/krickrox/catalog/upcoming/en.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..46478f5a32b7ca9b8d3cdecceaac036d237ca8db
+--- /dev/null
++++ b/krickrox/catalog/upcoming/en.json
+@@ -0,0 +1,16 @@
++{
++  "tab": "Upcoming",
++  "empty": "No requests are waiting for release.",
++  "link": "View upcoming releases",
++  "digital": "Digital",
++  "physical": "Physical",
++  "series": "Series premiere",
++  "homeTbd": "Awaiting home release",
++  "season": "Season",
++  "tbd": "TBD",
++  "unknownMovie": "Home release unverified",
++  "unknownSeries": "Air date unverified",
++  "homeReason": "Waiting for a digital or physical release in the US. The date is an estimate.",
++  "seriesReason": "Waiting for the series premiere or the next outstanding season to start.",
++  "unverifiedReason": "Release information is missing or out of date. This request stays in progress."
++}
+diff --git a/krickrox/catalog/upcoming/generated/ar-XB.json b/krickrox/catalog/upcoming/generated/ar-XB.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..191f096303aff901d6269bd8c0c31eb18fbd12ab
+--- /dev/null
++++ b/krickrox/catalog/upcoming/generated/ar-XB.json
+@@ -0,0 +1,86 @@
++{
++  "web.admin.upcomingRequests.tab": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EUpcoming\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.empty": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ENo requests are waiting for release.\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.link": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EView upcoming releases\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.digital": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDigital\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.physical": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPhysical\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.series": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESeries premiere\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.homeTbd": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAwaiting home release\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.season": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESeason\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.tbd": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ETBD\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.unknownMovie": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EHome release unverified\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.unknownSeries": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAir date unverified\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.homeReason": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EWaiting for a digital or physical release in the US. The date is an estimate.\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.seriesReason": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EWaiting for the series premiere or the next outstanding season to start.\u202C"
++    }
++  ],
++  "web.admin.upcomingRequests.unverifiedReason": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ERelease information is missing or out of date. This request stays in progress.\u202C"
++    }
++  ]
++}
+diff --git a/krickrox/catalog/upcoming/generated/en-XA.json b/krickrox/catalog/upcoming/generated/en-XA.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..85c20b5ddbff80d773e7170c2eccb99d482ebb38
+--- /dev/null
++++ b/krickrox/catalog/upcoming/generated/en-XA.json
+@@ -0,0 +1,86 @@
++{
++  "web.admin.upcomingRequests.tab": [
++    {
++      "type": 0,
++      "value": "⟦Ûþçöɱîñĝ~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.empty": [
++    {
++      "type": 0,
++      "value": "⟦Ñö ŕéǫûéšţš åŕé ŵåîţîñĝ ƒöŕ ŕéļéåšé.~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.link": [
++    {
++      "type": 0,
++      "value": "⟦Ṽîéŵ ûþçöɱîñĝ ŕéļéåšéš~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.digital": [
++    {
++      "type": 0,
++      "value": "⟦Đîĝîţåļ~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.physical": [
++    {
++      "type": 0,
++      "value": "⟦Þĥýšîçåļ~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.series": [
++    {
++      "type": 0,
++      "value": "⟦Šéŕîéš þŕéɱîéŕé~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.homeTbd": [
++    {
++      "type": 0,
++      "value": "⟦Åŵåîţîñĝ ĥöɱé ŕéļéåšé~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.season": [
++    {
++      "type": 0,
++      "value": "⟦Šéåšöñ~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.tbd": [
++    {
++      "type": 0,
++      "value": "⟦ŢƁĐ~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.unknownMovie": [
++    {
++      "type": 0,
++      "value": "⟦Ĥöɱé ŕéļéåšé ûñṽéŕîƒîéđ~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.unknownSeries": [
++    {
++      "type": 0,
++      "value": "⟦Åîŕ đåţé ûñṽéŕîƒîéđ~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.homeReason": [
++    {
++      "type": 0,
++      "value": "⟦Ŵåîţîñĝ ƒöŕ å đîĝîţåļ öŕ þĥýšîçåļ ŕéļéåšé îñ ţĥé ÛŠ. Ţĥé đåţé îš åñ éšţîɱåţé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.seriesReason": [
++    {
++      "type": 0,
++      "value": "⟦Ŵåîţîñĝ ƒöŕ ţĥé šéŕîéš þŕéɱîéŕé öŕ ţĥé ñéẋţ öûţšţåñđîñĝ šéåšöñ ţö šţåŕţ.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.upcomingRequests.unverifiedReason": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéļéåšé îñƒöŕɱåţîöñ îš ɱîššîñĝ öŕ öûţ öƒ đåţé. Ţĥîš ŕéǫûéšţ šţåýš îñ þŕöĝŕéšš.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ]
++}
+diff --git a/krickrox/catalog/upcoming/generated/en.json b/krickrox/catalog/upcoming/generated/en.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..2adb44b43ace3d113d5e6432adb155e876bb4adc
+--- /dev/null
++++ b/krickrox/catalog/upcoming/generated/en.json
+@@ -0,0 +1,86 @@
++{
++  "web.admin.upcomingRequests.tab": [
++    {
++      "type": 0,
++      "value": "Upcoming"
++    }
++  ],
++  "web.admin.upcomingRequests.empty": [
++    {
++      "type": 0,
++      "value": "No requests are waiting for release."
++    }
++  ],
++  "web.admin.upcomingRequests.link": [
++    {
++      "type": 0,
++      "value": "View upcoming releases"
++    }
++  ],
++  "web.admin.upcomingRequests.digital": [
++    {
++      "type": 0,
++      "value": "Digital"
++    }
++  ],
++  "web.admin.upcomingRequests.physical": [
++    {
++      "type": 0,
++      "value": "Physical"
++    }
++  ],
++  "web.admin.upcomingRequests.series": [
++    {
++      "type": 0,
++      "value": "Series premiere"
++    }
++  ],
++  "web.admin.upcomingRequests.homeTbd": [
++    {
++      "type": 0,
++      "value": "Awaiting home release"
++    }
++  ],
++  "web.admin.upcomingRequests.season": [
++    {
++      "type": 0,
++      "value": "Season"
++    }
++  ],
++  "web.admin.upcomingRequests.tbd": [
++    {
++      "type": 0,
++      "value": "TBD"
++    }
++  ],
++  "web.admin.upcomingRequests.unknownMovie": [
++    {
++      "type": 0,
++      "value": "Home release unverified"
++    }
++  ],
++  "web.admin.upcomingRequests.unknownSeries": [
++    {
++      "type": 0,
++      "value": "Air date unverified"
++    }
++  ],
++  "web.admin.upcomingRequests.homeReason": [
++    {
++      "type": 0,
++      "value": "Waiting for a digital or physical release in the US. The date is an estimate."
++    }
++  ],
++  "web.admin.upcomingRequests.seriesReason": [
++    {
++      "type": 0,
++      "value": "Waiting for the series premiere or the next outstanding season to start."
++    }
++  ],
++  "web.admin.upcomingRequests.unverifiedReason": [
++    {
++      "type": 0,
++      "value": "Release information is missing or out of date. This request stays in progress."
++    }
++  ]
++}
+diff --git a/migrations/sql/20261230181005_krickrox_request_release.sql b/migrations/sql/20261230181005_krickrox_request_release.sql
+new file mode 100644
+index 0000000000000000000000000000000000000000..dddbb8b7642112195381823f6a0f67263e5023b0
+--- /dev/null
++++ b/migrations/sql/20261230181005_krickrox_request_release.sql
+@@ -0,0 +1,27 @@
++-- +goose Up
++-- Disposable evidence only. Missing rows are visible and due for refresh.
++CREATE TABLE public.krickrox_request_release (
++    request_id text PRIMARY KEY REFERENCES public.media_requests(id) ON DELETE CASCADE,
++    region text NOT NULL CHECK (region ~ '^[A-Z]{2}$'),
++    tmdb_id integer NOT NULL,
++    media_type text NOT NULL,
++    scope integer[] NOT NULL,
++    presence jsonb NOT NULL,
++    kind text NOT NULL CHECK (kind IN ('unknown','digital','physical','home_tbd','series','series_tbd','season','season_tbd')),
++    eligible_on date,
++    season_number integer CHECK (season_number > 0),
++    tbd_until date,
++    checked_at timestamptz NOT NULL,
++    next_check_at timestamptz NOT NULL,
++    fresh_until timestamptz NOT NULL,
++    failures integer NOT NULL DEFAULT 0 CHECK (failures >= 0),
++    CHECK ((kind IN ('digital','physical','series','season')) = (eligible_on IS NOT NULL)),
++    CHECK ((kind IN ('season','season_tbd')) = (season_number IS NOT NULL)),
++    CHECK (kind = 'home_tbd' OR tbd_until IS NULL),
++    CHECK (eligible_on IS NULL OR isfinite(eligible_on)),
++    CHECK (tbd_until IS NULL OR isfinite(tbd_until))
++);
++CREATE INDEX krickrox_request_release_due ON public.krickrox_request_release(next_check_at,request_id);
++
++-- +goose Down
++DROP TABLE public.krickrox_request_release;
+diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
+index fd140f9fdd6026d5871cb09fe9c05d58cd6920a1..3678d9093666e213fd7755a9f27872f9d688f475 100644
+--- a/scripts/ci/db-contracts.txt
++++ b/scripts/ci/db-contracts.txt
+@@ -4,6 +4,10 @@
+ # The dbpins runner requires every named test and subtest to pass without
+ # skipping. Run against a disposable, migrated database with make test-db-contracts.
+ 
++# Release estimates must never hide actionable requests.
++./internal/requests TestUpcomingPartitionDB
++./internal/requests TestUpcomingRefreshDB
++
+ # KrickRox keeps account and device policies separate across playback attempts.
+ ./internal/api/handlers TestPlaybackPolicyIdentityDB
+ ./internal/api/handlers TestPlaybackPolicyObservationsDB
+diff --git a/web/src/api/types.ts b/web/src/api/types.ts
+index dd5b0539d9d36e2f10111c9c8579d14b08ba4e24..15143fe1316035f5b0f7b401d40d1dc3d8494364 100644
+--- a/web/src/api/types.ts
++++ b/web/src/api/types.ts
+@@ -1997,6 +1997,7 @@ export interface RequestTarget {
+ 
+ /** integration_kind, external_id, external_status and last_error reach admins only. */
+ export interface MediaRequest {
++  queue_release?: V2Components["schemas"]["QueueRelease"];
+   id: string;
+   provider: string;
+   media_type: RequestMediaType;
+diff --git a/web/src/api/v2/adminRequests.ts b/web/src/api/v2/adminRequests.ts
+index 543fa017fffeea57222cda7dbc03d66496116717..ef50059c60c8cd497441b71c7d130507272a965f 100644
+--- a/web/src/api/v2/adminRequests.ts
++++ b/web/src/api/v2/adminRequests.ts
+@@ -365,6 +365,8 @@ export type AdminRequestEvent = Schemas["AdminRequestEvent"];
+ 
+ export interface AdminRequestQueueFilter {
+   view: AdminRequestQueueView;
++  /** Local cache identity, never sent as a filter. */
++  snapshot?: string;
+   /** A title substring, or an exact TMDB ID. */
+   q?: string;
+   mediaType?: RequestMediaType;
+@@ -377,7 +379,7 @@ export interface AdminRequestQueuePage {
+   nextCursor?: string;
+ }
+ 
+-/** One page of the admin queue, newest request first. */
++/** One server-ordered page of the admin queue. */
+ export async function listAdminRequestQueuePageV2(
+   filter: AdminRequestQueueFilter,
+   options: { limit?: number; cursor?: string; signal?: AbortSignal } = {},
+diff --git a/web/src/api/v2/schema.ts b/web/src/api/v2/schema.ts
+index 1ce4900cdac89a4251d61188a117d662274f248f..b998e62a9abb0d61495340801888a01e276a1ad8 100644
+--- a/web/src/api/v2/schema.ts
++++ b/web/src/api/v2/schema.ts
+@@ -30162,8 +30162,17 @@ export interface components {
+        * @enum {string}
+        */
+       state: "available" | "disabled" | "not_configured" | "unsupported";
++      /** @description Supports upcoming and actionable queue views */
++      upcoming_requests?: boolean;
+     };
+     AdminRequestCounts: {
++      /**
++       * Format: int64
++       * @description In progress excluding Upcoming
++       */
++      actionable?: number;
++      /** @description Server calendar day used for release eligibility */
++      as_of_day?: string;
+       /**
+        * Format: int64
+        * @description Completed requests, and those closed by a decline or cancellation
+@@ -30188,11 +30197,18 @@ export interface components {
+        * @example 3
+        */
+       needs_approval: number;
++      /** @description Opaque refresh hint for the admin queue */
++      queue_revision?: string;
+       /**
+        * @description Whether the server-wide requests switch is on; the queue still answers while it is off
+        * @example true
+        */
+       requests_enabled: boolean;
++      /**
++       * Format: int64
++       * @description Waiting for release, included in in_progress
++       */
++      upcoming?: number;
+     };
+     AdminRequestEvent: {
+       /**
+@@ -43654,6 +43670,8 @@ export interface components {
+       poster_url?: string;
+       /** @example tmdb */
+       provider: string;
++      /** @description Only on the opt-in upcoming and actionable admin lists */
++      queue_release?: components["schemas"]["QueueRelease"];
+       /** @description The approved name of the third-party app that requested this title. Present only for connected app requests. The name does not identify a verified developer. */
+       requested_by_app?: string;
+       /**
+@@ -48178,6 +48196,19 @@ export interface components {
+        */
+       end_session_url: string;
+     };
++    QueueRelease: {
++      /** Format: date */
++      as_of_day: string;
++      /** Format: int64 */
++      days_until?: number;
++      /** Format: date */
++      eligible_on?: string;
++      /** @description digital, physical, series, season, home_tbd, series_tbd, season_tbd or unknown */
++      kind: string;
++      /** Format: int64 */
++      season_number?: number;
++      waiting: boolean;
++    };
+     QuotaStatus: {
+       /** Format: int64 */
+       limit: number;
+@@ -107730,8 +107761,8 @@ export interface operations {
+         requested_by_user_id?: string;
+         /** @description Only requests in this status */
+         status?: "pending" | "approved" | "queued" | "downloading" | "completed";
+-        /** @description Only requests in this queue view: needs_approval (pending), in_progress (approved, queued or downloading), failed, or done (completed, or closed by a decline or cancellation) */
+-        view?: "needs_approval" | "in_progress" | "failed" | "done";
++        /** @description Only requests in this queue view: needs_approval (pending), in_progress (inclusive), upcoming (awaiting release), actionable (remaining in_progress), failed, or done (completed, or closed by a decline or cancellation) */
++        view?: "needs_approval" | "in_progress" | "upcoming" | "actionable" | "failed" | "done";
+       };
+       header?: {
+         /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
+diff --git a/web/src/hooks/queries/admin/requests.ts b/web/src/hooks/queries/admin/requests.ts
+index b05a87fa39c175a15a98ece4596d6de0c632b34f..4a21f65340b9e3dcef4bdc9f93e238724ea83c05 100644
+--- a/web/src/hooks/queries/admin/requests.ts
++++ b/web/src/hooks/queries/admin/requests.ts
+@@ -67,9 +67,24 @@ export const ADMIN_QUEUE_PAGE_SIZE = 25;
+ /** How often the view counts (and so the admin nav's badge) are read again. */
+ export const ADMIN_REQUEST_COUNTS_INTERVAL = 60_000;
+ 
++export function queueDenied(error: unknown) {
++  return (
++    error instanceof V2ProblemError &&
++    (error.status === 401 || error.status === 403 || error.problemType === "permission_denied")
++  );
++}
++
++function stopQueueRefresh(error: unknown) {
++  return (
++    queueDenied(error) ||
++    (error instanceof V2ProblemError && error.problemType === "dependency_unavailable")
++  );
++}
++
+ function requestQueueKey(filter: AdminRequestQueueFilter) {
+   return adminKeys.requestQueue({
+     view: filter.view,
++    snapshot: filter.snapshot,
+     q: filter.q?.trim() ?? "",
+     mediaType: filter.mediaType ?? "all",
+     requestedByUserId: filter.requestedByUserId ?? null,
+@@ -89,7 +104,6 @@ export function useAdminRequestQueue(
+ ) {
+   return useInfiniteQuery({
+     queryKey: requestQueueKey(filter),
+-    enabled: options.enabled ?? true,
+     initialPageParam: undefined as string | undefined,
+     queryFn: ({ pageParam, signal }) =>
+       listAdminRequestQueuePageV2(filter, {
+@@ -97,36 +111,46 @@ export function useAdminRequestQueue(
+         cursor: pageParam,
+         signal,
+       }),
++    enabled: (query) => (options.enabled ?? true) && !queueDenied(query.state.error),
+     // A cursor the list already visited would loop; stop there.
+     getNextPageParam: (last, _pages, _lastParam, params) =>
+       last.nextCursor && !params.includes(last.nextCursor) ? last.nextCursor : undefined,
+     placeholderData: (previous, previousQuery) =>
+-      (previousQuery?.queryKey[3] as { view?: string } | undefined)?.view === filter.view
++      (previousQuery?.queryKey[3] as { view?: string } | undefined)?.view === filter.view &&
++      (previousQuery?.queryKey[3] as { snapshot?: string } | undefined)?.snapshot ===
++        filter.snapshot
+         ? previous
+         : undefined,
+     staleTime: ADMIN_QUEUE_STALE_TIME,
+-    refetchInterval: (query) =>
+-      requestDownloadRefetchInterval(query.state.data?.pages.flatMap((page) => page.items)),
++    retry: false,
++    refetchOnWindowFocus: (query) => !stopQueueRefresh(query.state.error),
++    refetchInterval: (query) => {
++      if (stopQueueRefresh(query.state.error)) return false;
++      return (
++        requestDownloadRefetchInterval(query.state.data?.pages.flatMap((page) => page.items)) ||
++        (filter.snapshot ? ADMIN_REQUEST_COUNTS_INTERVAL : false)
++      );
++    },
+   });
+ }
+ 
+ /** How many requests each queue view holds; polled for the admin nav badge. */
+ export function useAdminRequestCounts(options: { enabled?: boolean } = {}) {
+-  return useQuery({
++  const result = useQuery({
+     queryKey: adminKeys.requestCounts(),
+     queryFn: getAdminRequestCountsV2,
+-    enabled: options.enabled ?? true,
++    enabled: (query) => (options.enabled ?? true) && !queueDenied(query.state.error),
+     staleTime: ADMIN_QUEUE_STALE_TIME,
+     // A server without request administration, or an admin session that lost
+     // its rights, answers the same every time; any other error (a node
+     // restarting) is worth asking again.
++    refetchOnWindowFocus: (query) => !stopQueueRefresh(query.state.error),
+     refetchInterval: (query) =>
+-      query.state.error instanceof V2ProblemError &&
+-      ["permission_denied", "dependency_unavailable"].includes(query.state.error.problemType)
+-        ? false
+-        : ADMIN_REQUEST_COUNTS_INTERVAL,
++      stopQueueRefresh(query.state.error) ? false : ADMIN_REQUEST_COUNTS_INTERVAL,
+     retry: false,
+   });
++  // The sidebar shares the counts query and must not retain a denied badge.
++  return queueDenied(result.error) ? { ...result, data: undefined } : result;
+ }
+ 
+ /** Reads the queue's rows and view counts again. */
+diff --git a/web/src/pages/AdminRequests.tsx b/web/src/pages/AdminRequests.tsx
+index 94bce6125d1f04e452995f33f56a568cb321b351..c8eb31440a402049230554f7199213cfa6f75221 100644
+--- a/web/src/pages/AdminRequests.tsx
++++ b/web/src/pages/AdminRequests.tsx
+@@ -4,7 +4,7 @@ import { Settings2 } from "lucide-react";
+ import { toast } from "sonner";
+ import { PageHeader } from "@/components/page/PageHeader";
+ import { Button } from "@/components/ui/button";
+-import { useAdminRequestCapabilities } from "@/hooks/queries/admin/requests";
++import { queueDenied, useAdminRequestCapabilities } from "@/hooks/queries/admin/requests";
+ import { useT } from "@/i18n";
+ import { RequestQueue } from "@/pages/admin-requests/RequestQueue";
+ import { EmptyPanel, RowsSkeleton } from "@/pages/admin-requests/queueParts";
+@@ -49,7 +49,7 @@ function RequestQueuePage() {
+   const t = useT();
+   const capabilities = useAdminRequestCapabilities();
+   if (capabilities.isLoading) return <RowsSkeleton />;
+-  if (!capabilities.data?.available) {
++  if (queueDenied(capabilities.error) || !capabilities.data?.available) {
+     return (
+       <EmptyPanel
+         title={t("web.admin.requests.page.unavailable.title")}
+@@ -73,7 +73,7 @@ function RequestQueuePage() {
+         }
+       />
+ 
+-      <RequestQueue />
++      <RequestQueue split={capabilities.data.upcoming_requests === true} />
+     </div>
+   );
+ }
+diff --git a/web/src/pages/admin-requests/QueueRelease.tsx b/web/src/pages/admin-requests/QueueRelease.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..b3a48ba574be95c3a950b78e1ddcc71f51daba08
+--- /dev/null
++++ b/web/src/pages/admin-requests/QueueRelease.tsx
+@@ -0,0 +1,73 @@
++import type { MediaRequest } from "@/api/types";
++import { useAppLanguage, useT } from "@/i18n";
++
++const SEPARATOR = " · ";
++
++/** Only display the server's estimate. A provider day is not a local instant. */
++export function QueueRelease({
++  request,
++  detail = false,
++}: {
++  request: MediaRequest;
++  detail?: boolean;
++}) {
++  const t = useT();
++  const locale = useAppLanguage();
++  const info = request.queue_release;
++  if (!info) return null;
++  const movie = request.media_type === "movie";
++  if (!info.waiting) {
++    if (
++      info.kind !== "unknown" ||
++      request.status === "downloading" ||
++      request.targets?.some(
++        (target) =>
++          target.status === "downloading" || (target.status === "queued" && target.download),
++      )
++    )
++      return null;
++    return (
++      <p className="text-muted-foreground text-xs">
++        {movie
++          ? t("web.admin.upcomingRequests.unknownMovie")
++          : t("web.admin.upcomingRequests.unknownSeries")}
++        {detail ? SEPARATOR + t("web.admin.upcomingRequests.unverifiedReason") : null}
++      </p>
++    );
++  }
++  const label = info.season_number
++    ? t("web.admin.upcomingRequests.season") +
++      " " +
++      new Intl.NumberFormat(locale).format(info.season_number)
++    : !movie
++      ? t("web.admin.upcomingRequests.series")
++      : info.kind === "physical"
++        ? t("web.admin.upcomingRequests.physical")
++        : info.kind === "digital"
++          ? t("web.admin.upcomingRequests.digital")
++          : t("web.admin.upcomingRequests.homeTbd");
++  const date = info.eligible_on
++    ? new Intl.DateTimeFormat(locale, {
++        month: "short",
++        day: "numeric",
++        year: "numeric",
++        timeZone: "UTC",
++      }).format(new Date(info.eligible_on + "T00:00:00Z"))
++    : t("web.admin.upcomingRequests.tbd");
++  const countdown =
++    info.days_until != null
++      ? new Intl.RelativeTimeFormat(locale).format(info.days_until, "day")
++      : null;
++  return (
++    <div className="space-y-1 text-sm">
++      <p className="font-medium">{[label, date, countdown].filter(Boolean).join(SEPARATOR)}</p>
++      {detail ? (
++        <p className="text-muted-foreground">
++          {movie
++            ? t("web.admin.upcomingRequests.homeReason")
++            : t("web.admin.upcomingRequests.seriesReason")}
++        </p>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/web/src/pages/admin-requests/RequestQueue.tsx b/web/src/pages/admin-requests/RequestQueue.tsx
+index 7a78fb7d38b2c552228d7aa78abb6b524610d792..284464ed5249a427313d32ca25c88b793ac6775f 100644
+--- a/web/src/pages/admin-requests/RequestQueue.tsx
++++ b/web/src/pages/admin-requests/RequestQueue.tsx
+@@ -1,3 +1,4 @@
++import { QueueRelease } from "./QueueRelease";
+ import { RequestAppAttribution } from "@/components/RequestAppAttribution";
+ import { useEffect, useMemo, useState } from "react";
+ import type { MouseEvent } from "react";
+@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
+ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+ import { useAdminUsers } from "@/hooks/queries/admin/users";
+ import {
++  queueDenied,
+   useAdminCancelMediaRequest,
+   useAdminRequestCounts,
+   useAdminRequestQueue,
+@@ -45,6 +47,7 @@ import {
+   parseRequestQueueView,
+   REQUEST_QUEUE_VIEWS,
+   targetServerName,
++  queueTransport,
+   type RequestQueueAction,
+   type RequestQueueMediaFilter,
+   type RequestQueueView,
+@@ -73,23 +76,33 @@ type BulkDone = (failedIds: string[]) => void;
+  * filter, and the rows of the chosen view with the actions it allows.
+  * `?view=` names the view and `?user=` limits the rows to one account.
+  */
+-export function RequestQueue() {
++export function RequestQueue({ split = false }: { split?: boolean }) {
++  const views = REQUEST_QUEUE_VIEWS.filter((v) => split || v.value !== "upcoming");
+   const t = useT();
+   const [searchParams, setSearchParams] = useSearchParams();
+-  const urlView = parseRequestQueueView(searchParams.get("view"));
++  const requested = parseRequestQueueView(searchParams.get("view"));
++  const urlView = requested === "upcoming" && !split ? undefined : requested;
+   const userId = parseRequestQueueUser(searchParams.get("user"));
+-  const counts = useAdminRequestCounts();
++  const [denied, setDenied] = useState(false);
++  const counts = useAdminRequestCounts({ enabled: !denied });
+   const refresh = useRefreshRequestQueue();
+ 
+   // Without a view in the link, open on what needs approval, or on what is
+   // under way when nothing does, and name that view in the link.
+   const countsSettled = counts.data !== undefined || counts.isError;
+   useEffect(() => {
+-    if (urlView || !countsSettled) return;
++    if (urlView || !countsSettled || denied) return;
+     const next = new URLSearchParams(searchParams);
+-    next.set("view", counts.data ? defaultRequestQueueView(counts.data) : "needs_approval");
++    next.set(
++      "view",
++      requested === "upcoming"
++        ? "in_progress"
++        : counts.data
++          ? defaultRequestQueueView(counts.data)
++          : "needs_approval",
++    );
+     setSearchParams(next, { replace: true });
+-  }, [urlView, countsSettled, counts.data, searchParams, setSearchParams]);
++  }, [denied, requested, urlView, countsSettled, counts.data, searchParams, setSearchParams]);
+ 
+   const [search, setSearch] = useState("");
+   const q = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
+@@ -101,7 +114,16 @@ export function RequestQueue() {
+   );
+ 
+   const queueFilter = (view: RequestQueueView) => ({
+-    view,
++    view: queueTransport(view, split),
++    snapshot:
++      split && (view === "in_progress" || view === "upcoming")
++        ? JSON.stringify([
++            counts.data?.as_of_day,
++            counts.data?.queue_revision,
++            counts.data?.actionable,
++            counts.data?.upcoming,
++          ])
++        : undefined,
+     q,
+     mediaType: mediaType === "all" ? undefined : mediaType,
+     requestedByUserId: userId,
+@@ -116,6 +138,8 @@ export function RequestQueue() {
+   const openedRows = useAdminRequestQueue(queueFilter(urlView ?? "needs_approval"), {
+     enabled: false,
+   });
++  const blocked = queueDenied(openedRows.error) || queueDenied(counts.error);
++  if (blocked && !denied) setDenied(true);
+   const openRequest = opened
+     ? newerRequest(
+         openedRows.data?.pages.flatMap((page) => page.items).find((row) => row.id === opened.id),
+@@ -198,6 +222,13 @@ export function RequestQueue() {
+     setPrompt(null);
+   }
+ 
++  if (blocked || denied)
++    return (
++      <EmptyPanel
++        title={t("web.admin.requests.page.unavailable.title")}
++        detail={t("web.admin.requests.page.unavailable.detail")}
++      />
++    );
+   const username = (id?: number) => (id === undefined ? undefined : usernames.get(id));
+   const filterByUser = (id: number) => updateParams((params) => params.set("user", String(id)));
+   const filtered = q !== "" || mediaType !== "all" || userId !== undefined;
+@@ -211,9 +242,9 @@ export function RequestQueue() {
+       >
+         <div className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:thin] sm:mx-0 sm:px-0">
+           <TabsList aria-label={t("web.admin.requests.queue.viewsLabel")} className="w-max">
+-            {REQUEST_QUEUE_VIEWS.map((view) => (
++            {views.map((view) => (
+               <TabsTrigger key={view.value} value={view.value} className="px-3">
+-                {t(view.label)} <ViewCount view={view.value} counts={counts.data} />
++                {t(view.label)} <ViewCount view={view.value} counts={counts.data} split={split} />
+               </TabsTrigger>
+             ))}
+           </TabsList>
+@@ -281,11 +312,24 @@ export function RequestQueue() {
+         </div>
+ 
+         {urlView ? (
+-          REQUEST_QUEUE_VIEWS.map((view) => (
++          views.map((view) => (
+             <TabsContent key={view.value} value={view.value}>
+               <QueueList
+                 view={view.value}
+                 emptyText={t(view.empty)}
++                upcomingLink={
++                  split && view.value === "in_progress" && !filtered && counts.data?.upcoming ? (
++                    <Button
++                      variant="outline"
++                      onClick={() => updateParams((p) => p.set("view", "upcoming"))}
++                    >
++                      {[
++                        t("web.admin.upcomingRequests.link"),
++                        numberText(counts.data.upcoming),
++                      ].join(SEPARATOR)}
++                    </Button>
++                  ) : null
++                }
+                 filter={queueFilter(view.value)}
+                 filtered={filtered}
+                 username={username}
+@@ -376,12 +420,15 @@ function reasonDialogText(t: Translate, prompt: ReasonPrompt | null) {
+ function ViewCount({
+   view,
+   counts,
++  split,
+ }: {
++  split: boolean;
+   view: RequestQueueView;
+   counts: AdminRequestCounts | undefined;
+ }) {
+   if (!counts) return null;
+-  const count = counts[view];
++  const count = counts[queueTransport(view, split)];
++  if (count == null) return null;
+   return (
+     <span
+       className={cn(
+@@ -401,6 +448,7 @@ function ViewCount({
+ function QueueList({
+   view,
+   emptyText,
++  upcomingLink,
+   filter,
+   filtered,
+   username,
+@@ -412,6 +460,7 @@ function QueueList({
+ }: {
+   view: RequestQueueView;
+   emptyText: string;
++  upcomingLink: React.ReactNode;
+   filter: Parameters<typeof useAdminRequestQueue>[0];
+   filtered: boolean;
+   username: (id?: number) => string | undefined;
+@@ -488,7 +537,9 @@ function QueueList({
+               : t("web.admin.requests.queue.allClear")
+           }
+           detail={filtered ? t("web.admin.requests.queue.noMatches.detail") : emptyText}
+-        />
++        >
++          {upcomingLink}
++        </EmptyPanel>
+       ) : (
+         <div
+           className={cn(
+@@ -674,6 +725,7 @@ function QueueRow({
+           >
+             {request.title}
+           </Link>
++          <QueueRelease request={request} />
+           <p className="text-muted-foreground text-xs">
+             {[
+               request.year ? numberText(request.year) : null,
+diff --git a/web/src/pages/admin-requests/RequestQueueDialog.tsx b/web/src/pages/admin-requests/RequestQueueDialog.tsx
+index fbdfd83f54fd9c2a0d25e8aa94178a9cbe50063e..88dde6950794ad4d556198fc36af6f3869bb625c 100644
+--- a/web/src/pages/admin-requests/RequestQueueDialog.tsx
++++ b/web/src/pages/admin-requests/RequestQueueDialog.tsx
+@@ -44,6 +44,7 @@ import {
+ import { RoutePreviewResult } from "@/pages/admin-settings/RequestRoutePreview";
+ import { requestRouterInstallations } from "@/pages/admin-settings/requestServerModel";
+ import { RequestActionButtons, type RequestQueueActionHandlers } from "./RequestActionButtons";
++import { QueueRelease } from "./QueueRelease";
+ import { RequestPoster, RequestStateSummary, TargetStatusBadge } from "./queueParts";
+ import { formatRequestEventType, requestQueueView, targetServerName } from "./requestQueueModel";
+ 
+@@ -139,6 +140,7 @@ function RequestDetail({
+         </div>
+ 
+         <div className="space-y-6 px-6 pt-5 pb-6">
++          <QueueRelease request={request} detail />
+           <Section title={t("web.admin.requests.detail.section.request")}>
+             <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+               <Term label={t("web.admin.requests.detail.requestedBy")}>
+diff --git a/web/src/pages/admin-requests/Upcoming.test.tsx b/web/src/pages/admin-requests/Upcoming.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a349653a78a086706ceab7b74d29557cf942c359
+--- /dev/null
++++ b/web/src/pages/admin-requests/Upcoming.test.tsx
+@@ -0,0 +1,112 @@
++import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
++import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
++import { MemoryRouter } from "react-router";
++import { afterEach, expect, it, vi } from "vitest";
++import { mediaRequestFromV2 } from "@/api/v2/requests";
++import { V2ProblemError } from "@/api/v2/request";
++import { RequestQueue } from "./RequestQueue";
++import { requestQueueActions, requestQueueView } from "./requestQueueModel";
++
++const { counts, list } = vi.hoisted(() => ({ counts: vi.fn(), list: vi.fn() }));
++vi.mock("@/api/v2/adminRequests", async (original) => ({
++  ...(await original<typeof import("@/api/v2/adminRequests")>()),
++  getAdminRequestCountsV2: counts,
++  listAdminRequestQueuePageV2: list,
++}));
++vi.mock("@/hooks/queries/admin/users", () => ({ useAdminUsers: () => ({ data: [] }) }));
++
++const film = mediaRequestFromV2({
++  id: "film",
++  title: "The Silent Orbit",
++  status: "approved",
++  state: "approved",
++  is_anime: false,
++  provider: "tmdb",
++  season_progress: [],
++  outcome: "active",
++  source: "direct",
++  media_type: "movie",
++  tmdb_id: 123,
++  seasons: [],
++  targets: [],
++  created_at: "2026-12-30T00:00:00Z",
++  updated_at: "2026-12-30T00:00:00Z",
++  queue_release: {
++    kind: "digital",
++    waiting: true,
++    eligible_on: "2027-01-08",
++    as_of_day: "2026-12-30",
++    days_until: 9,
++  },
++});
++const initial = {
++  needs_approval: 0,
++  in_progress: 1,
++  actionable: 0,
++  upcoming: 1,
++  done: 0,
++  failed: 0,
++  as_of_day: "2026-12-30",
++};
++function show(url: string, split = true) {
++  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
++  render(
++    <MemoryRouter initialEntries={[url]}>
++      <QueryClientProvider client={client}>
++        <RequestQueue split={split} />
++      </QueryClientProvider>
++    </MemoryRouter>,
++  );
++  return client;
++}
++afterEach(() => {
++  cleanup();
++  vi.resetAllMocks();
++});
++
++it("opens actionable on an explicit zero, links to the waiting row and keeps the cancel guard", async () => {
++  counts.mockResolvedValue(initial);
++  list.mockImplementation(async ({ view }) => ({ items: view === "upcoming" ? [film] : [] }));
++  show("/");
++  const link = await screen.findByText(/View upcoming releases/);
++  expect(screen.getAllByRole("tab")).toHaveLength(5);
++  expect(list.mock.calls[0]?.[0].view).toBe("actionable");
++  fireEvent.click(link);
++  expect(await screen.findByText(/Digital · Jan 8, 2027 · in 9 days/)).toBeVisible();
++  expect(requestQueueView(film)).toBe("upcoming");
++  expect(requestQueueActions(film)).toEqual(["cancel"]);
++  expect(requestQueueActions({ ...film, status: "downloading" })).toEqual([]);
++});
++
++it("never sends a split filter for a legacy server, even from a saved link", async () => {
++  counts.mockResolvedValue({ in_progress: 1, needs_approval: 0, failed: 0, done: 0 });
++  list.mockResolvedValue({ items: [] });
++  show("/?view=upcoming", false);
++  await waitFor(() => expect(list).toHaveBeenCalled());
++  expect(screen.getAllByRole("tab")).toHaveLength(4);
++  expect(list.mock.calls.every(([filter]) => filter.view === "in_progress")).toBe(true);
++});
++
++it("drops stale pages on the server day change and hides cached rows after losing permission", async () => {
++  counts.mockResolvedValue(initial);
++  list.mockResolvedValue({ items: [film], nextCursor: "old" });
++  const client = show("/?view=upcoming");
++  await screen.findByText(/in 9 days/);
++  counts.mockResolvedValue({ ...initial, as_of_day: "2026-12-31" });
++  list.mockResolvedValue({
++    items: [{ ...film, queue_release: { ...film.queue_release, days_until: 8 } }],
++  });
++  await act(async () => {
++    await client.invalidateQueries();
++  });
++  await screen.findByText(/in 8 days/);
++  expect(list.mock.lastCall?.[0].snapshot).toContain("2026-12-31");
++  expect(list.mock.lastCall?.[1].cursor).toBeUndefined();
++  const denied = Object.assign(new Error(), { status: 403 });
++  Object.setPrototypeOf(denied, V2ProblemError.prototype);
++  counts.mockRejectedValue(denied);
++  await act(async () => {
++    await client.invalidateQueries();
++  });
++  await waitFor(() => expect(screen.queryByText(/in 8 days/)).toBeNull());
++});
+diff --git a/web/src/pages/admin-requests/requestQueueModel.ts b/web/src/pages/admin-requests/requestQueueModel.ts
+index de59d3a4b860da91fccc2e549d6a0889acc5df37..4a2e303b2926e421701210c6d62b11049cf436ca 100644
+--- a/web/src/pages/admin-requests/requestQueueModel.ts
++++ b/web/src/pages/admin-requests/requestQueueModel.ts
+@@ -3,11 +3,15 @@ import type { AdminRequestCounts, AdminRequestQueueView } from "@/api/v2/adminRe
+ import { t, type MessageKey } from "@/i18n";
+ import { canWithdrawRequest, formatRequestStatus } from "@/lib/mediaRequests";
+ 
+-export type { AdminRequestQueueView as RequestQueueView };
++export type RequestQueueView = Exclude<AdminRequestQueueView, "actionable">;
++export function queueTransport(view: RequestQueueView, split: boolean): AdminRequestQueueView {
++  if (!split && view === "upcoming") return "in_progress";
++  return split && view === "in_progress" ? "actionable" : view;
++}
+ 
+ /** The queue's views, in tab order, with the count each one shows. `label` and `empty` are message ids. */
+ export const REQUEST_QUEUE_VIEWS: readonly {
+-  value: AdminRequestQueueView;
++  value: RequestQueueView;
+   label: MessageKey;
+   empty: MessageKey;
+ }[] = [
+@@ -16,6 +20,11 @@ export const REQUEST_QUEUE_VIEWS: readonly {
+     label: "web.admin.requests.queue.view.needsApproval",
+     empty: "web.admin.requests.queue.view.needsApprovalEmpty",
+   },
++  {
++    value: "upcoming",
++    label: "web.admin.upcomingRequests.tab",
++    empty: "web.admin.upcomingRequests.empty",
++  },
+   {
+     value: "in_progress",
+     label: "web.admin.requests.queue.view.inProgress",
+@@ -33,12 +42,12 @@ export const REQUEST_QUEUE_VIEWS: readonly {
+   },
+ ];
+ 
+-export function parseRequestQueueView(value: string | null): AdminRequestQueueView | undefined {
++export function parseRequestQueueView(value: string | null): RequestQueueView | undefined {
+   return REQUEST_QUEUE_VIEWS.find((view) => view.value === value)?.value;
+ }
+ 
+ /** The view the queue opens on: what needs approval, else what is under way. */
+-export function defaultRequestQueueView(counts: AdminRequestCounts): AdminRequestQueueView {
++export function defaultRequestQueueView(counts: AdminRequestCounts): RequestQueueView {
+   return counts.needs_approval > 0 ? "needs_approval" : "in_progress";
+ }
+ 
+@@ -48,8 +57,8 @@ export function defaultRequestQueueView(counts: AdminRequestCounts): AdminReques
+  * (completed, or closed by a decline or cancellation).
+  */
+ export function requestQueueView(
+-  request: Pick<MediaRequest, "status" | "outcome">,
+-): AdminRequestQueueView {
++  request: Pick<MediaRequest, "status" | "outcome" | "queue_release">,
++): RequestQueueView {
+   switch (request.outcome) {
+     case "failed":
+       return "failed";
+@@ -59,7 +68,7 @@ export function requestQueueView(
+   }
+   if (request.status === "pending") return "needs_approval";
+   if (request.status === "completed") return "done";
+-  return "in_progress";
++  return request.queue_release?.waiting ? "upcoming" : "in_progress";
+ }
+ 
+ export type RequestQueueAction = "approve" | "decline" | "retry" | "cancel";
+@@ -76,6 +85,7 @@ export function requestQueueActions(
+   switch (requestQueueView(request)) {
+     case "needs_approval":
+       return withdrawable ? ["approve", "decline"] : [];
++    case "upcoming":
+     case "in_progress":
+       return withdrawable ? ["cancel"] : [];
+     case "failed":

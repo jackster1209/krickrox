@@ -11,8 +11,9 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SERIES = ("010-policy-core.patch", "020-hevc-copy.patch", "030-bandwidth.patch")
-PROFILES = {"stock": (), "core": (0,), "hevc": (0, 1), "bandwidth": (0, 2), "full": (0, 1, 2)}
+SERIES = ("010-policy-core.patch", "020-hevc-copy.patch", "030-bandwidth.patch",
+          "040-upcoming-requests.patch")
+PROFILES = {"stock": (), "core": (0,), "hevc": (0, 1), "bandwidth": (0, 2), "playback": (0, 1, 2), "full": (0, 1, 2, 3)}
 UPSTREAM = "c010f9d0b48cd1f3ddeed5a87b2025028640d1c1"
 
 
@@ -54,11 +55,12 @@ def prepare(tree, base, options):
             run(tree, "git", "apply", "--index", "--whitespace=error-all", *flags, "-", input=data.decode())
         patches.append({"name": name, "sha256": digest(data)})
     if selected:
-        run(tree, sys.executable, "-I", str(ROOT / "krickrox/locales.py"))
+        run(tree, sys.executable, "-I", str(ROOT / "krickrox/locales.py"),
+            *(["--upcoming"] if 3 in selected else []))
         git(tree, "add", "--", *(f"web/src/locales/{name}" for name in
                                  ("en.json", "en-XA.json", "ar-XB.json", "keys.ts")))
     markers = ("playback/admin_policy.go", "playback/copy_policy.go",
-               "api/handlers/playback_bandwidth_policy.go")
+               "api/handlers/playback_bandwidth_policy.go", "requests/release_refresh.go")
     for n, marker in enumerate(markers):
         path = tree / "internal" / marker
         require(path.is_file() == (n in selected), f"Unexpected module state at {path}")
@@ -102,6 +104,9 @@ def execute(tree, options, info):
             "DirectStartRetriesRelayedSubtitleStaging|PrepareTransportV3RemoteToneMapRefusal|"
             "EveryTableIsClassifiedDB|StoreLifecycle|ReadingsDB|.*(ConnectionReading|SeekReplay|"
             "LearnedLimit|AttemptPlanAttribution|CellularCap|SeekAnchor|ServerBitrateCap|PlanningReading))")
+        if options.profile == "full":
+            run(tree, "go", "test", "-count=1", "./internal/requests", "./internal/apiv2",
+                "./internal/metadata/tmdb", "-run", "TestUpcoming")
         return
     with tempfile.TemporaryDirectory(dir=options.output.parent) as tmp:
         out = Path(tmp) / "result"
@@ -141,7 +146,7 @@ def main():
     parser.add_argument("--output", type=Path, help="new directory outside the checkout")
     args = parser.parse_args()
     if args.action == "build":
-        require(args.profile == "full", "Build requires all three patches")
+        require(args.profile == "full", "Build requires the full series")
     if args.action in {"archive", "build"}:
         require(args.output, "Pass --output")
         args.output = args.output.resolve()
