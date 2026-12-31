@@ -1,4 +1,4 @@
-From 2423afc2e7ea0df4c0555e1be4c66d49fd260ace Mon Sep 17 00:00:00 2001
+From 5687730f910a2d5237a7adfebaa7a0d88c92d4b2 Mon Sep 17 00:00:00 2001
 From: KrickRox maintainers <maintainers@krickrox.invalid>
 Date: Wed, 30 Dec 2026 23:03:16 +0000
 Subject: [PATCH] feat(requests): split confirmed upcoming releases from
@@ -20,11 +20,11 @@ Subject: [PATCH] feat(requests): split confirmed upcoming releases from
  internal/requests/queue_release.go            |  54 +++++
  internal/requests/release.go                  | 151 ++++++++++++
  internal/requests/release_refresh.go          | 218 ++++++++++++++++++
- internal/requests/repository.go               |  57 +++--
+ internal/requests/repository.go               |  56 +++--
  internal/requests/service.go                  |  13 ++
  internal/requests/types.go                    |  16 +-
  internal/requests/upcoming_db_test.go         | 199 ++++++++++++++++
- internal/requests/upcoming_test.go            |  55 +++++
+ internal/requests/upcoming_test.go            |  68 ++++++
  .../taskmanager/tasks/reconcile_requests.go   |   5 +
  krickrox/catalog/catalog.py                   |  13 +-
  krickrox/catalog/upcoming/en.json             |  16 ++
@@ -43,7 +43,7 @@ Subject: [PATCH] feat(requests): split confirmed upcoming releases from
  .../admin-requests/RequestQueueDialog.tsx     |   2 +
  .../pages/admin-requests/Upcoming.test.tsx    | 112 +++++++++
  .../pages/admin-requests/requestQueueModel.ts |  24 +-
- 38 files changed, 1714 insertions(+), 77 deletions(-)
+ 38 files changed, 1726 insertions(+), 77 deletions(-)
  create mode 100644 internal/apiv2/upcoming_test.go
  create mode 100644 internal/metadata/tmdb/request_release.go
  create mode 100644 internal/metadata/tmdb/request_release_test.go
@@ -855,7 +855,7 @@ index 0000000000000000000000000000000000000000..3823801ea46b9bcd3d77601502240dbe
 +}
 diff --git a/internal/requests/release_refresh.go b/internal/requests/release_refresh.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..5e08d89fc217ccab343e4dbb4e42ca5025d35051
+index 0000000000000000000000000000000000000000..7e394533f75128b8639874fb5240b047ffec37d5
 --- /dev/null
 +++ b/internal/requests/release_refresh.go
 @@ -0,0 +1,218 @@
@@ -865,14 +865,15 @@ index 0000000000000000000000000000000000000000..5e08d89fc217ccab343e4dbb4e42ca50
 +	"context"
 +	"encoding/json"
 +	"errors"
++	"hash/crc32"
 +	"log/slog"
-+	"math/rand/v2"
 +	"sync/atomic"
 +	"time"
 +
++	"golang.org/x/sync/errgroup"
++
 +	"github.com/Silo-Server/silo-server/internal/database/pglock"
 +	"github.com/Silo-Server/silo-server/internal/metadata/tmdb"
-+	"golang.org/x/sync/errgroup"
 +)
 +
 +// This lock is independent of submission, target writes and download polling.
@@ -1005,10 +1006,12 @@ index 0000000000000000000000000000000000000000..5e08d89fc217ccab343e4dbb4e42ca50
 +	return resolveRelease(j.Request, d, counts, releaseRegion, releaseDay(now, time.Local)), progress, nil
 +}
 +
-+func nextReleaseCheck(now time.Time, e releaseEvidence, failures int) time.Time {
++func nextReleaseCheck(now time.Time, e releaseEvidence, failures int, requestID string) time.Time {
 +	if failures > 0 {
 +		backoff := min(6*time.Hour, (5*time.Minute)<<min(failures-1, 7))
-+		return now.Add(backoff + time.Duration(rand.IntN(120))*time.Second)
++		// Spread retries over two minutes, consistently across nodes.
++		jitter := crc32.ChecksumIEEE([]byte(requestID)) % 120
++		return now.Add(backoff + time.Duration(jitter)*time.Second)
 +	}
 +	next := now.Add(24 * time.Hour)
 +	for _, d := range []string{e.Date, e.Until} {
@@ -1032,11 +1035,8 @@ index 0000000000000000000000000000000000000000..5e08d89fc217ccab343e4dbb4e42ca50
 +	}
 +	// A brief outage may extend the retry schedule, never the evidence
 +	// lifetime. A different scope or missing presence must fail open.
-+	next := nextReleaseCheck(now, e, failures)
-+	snapshot, err := json.Marshal(progress)
-+	if err != nil {
-+		return err
-+	}
++	next := nextReleaseCheck(now, e, failures, j.ID)
++	snapshot, _ := json.Marshal(progress) // SeasonProgress contains only integers.
 +	if failed && progress != nil {
 +		result, err := r.pool.Exec(ctx, `
 +   UPDATE krickrox_request_release
@@ -1048,7 +1048,7 @@ index 0000000000000000000000000000000000000000..5e08d89fc217ccab343e4dbb4e42ca50
 +			return err
 +		}
 +	}
-+	_, err = r.pool.Exec(ctx, `
++	_, err := r.pool.Exec(ctx, `
 + INSERT INTO krickrox_request_release AS old
 + (request_id,region,tmdb_id,media_type,scope,presence,kind,eligible_on,tbd_until,season_number,checked_at,next_check_at,fresh_until,failures)
 + SELECT id,$2,tmdb_id,media_type,seasons,$6::jsonb,$7,NULLIF($8,'')::date,NULLIF($9,'')::date,NULLIF($10::integer,0),
@@ -1078,7 +1078,7 @@ index 0000000000000000000000000000000000000000..5e08d89fc217ccab343e4dbb4e42ca50
 +	}
 +}
 diff --git a/internal/requests/repository.go b/internal/requests/repository.go
-index 1ead68c011d3eae5fd68961594f5a5e8e44bfd65..b3ba92850ccb97a4d65c44a749ce118bf2ace160 100644
+index 1ead68c011d3eae5fd68961594f5a5e8e44bfd65..fd539d1022b950d06abccb8cb757a807ee019e90 100644
 --- a/internal/requests/repository.go
 +++ b/internal/requests/repository.go
 @@ -715,15 +715,15 @@ func (r *Repository) SetExternalIDs(ctx context.Context, id string, tvdbID int,
@@ -1166,15 +1166,14 @@ index 1ead68c011d3eae5fd68961594f5a5e8e44bfd65..b3ba92850ccb97a4d65c44a749ce118b
  	AdminViewFailed:        "(outcome = 'failed')",
  	AdminViewDone:          "((outcome = 'active' AND status = 'completed') OR outcome IN ('declined', 'cancelled'))",
  }
-@@ -1636,12 +1654,17 @@ func adminViewCondition(view AdminView) string {
+@@ -1636,12 +1654,16 @@ func adminViewCondition(view AdminView) string {
  // CountAdminViews counts the requests in each admin view.
  func (r *Repository) CountAdminViews(ctx context.Context) (AdminViewCounts, error) {
  	var c AdminViewCounts
 +	args := queueArgs(time.Now())
-+	c.AsOfDay = args[0].(string)
  	err := r.pool.QueryRow(ctx, `
 -		SELECT count(*) FILTER (WHERE `+adminViewSQL[AdminViewNeedsApproval]+`),
-+  SELECT count(*) FILTER (WHERE `+adminViewSQL[AdminViewNeedsApproval]+`),
++		SELECT $1::text, count(*) FILTER (WHERE `+adminViewSQL[AdminViewNeedsApproval]+`),
  		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewInProgress]+`),
  		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewFailed]+`),
 -		       count(*) FILTER (WHERE `+adminViewSQL[AdminViewDone]+`)
@@ -1183,11 +1182,11 @@ index 1ead68c011d3eae5fd68961594f5a5e8e44bfd65..b3ba92850ccb97a4d65c44a749ce118b
 + count(*) FILTER (WHERE `+adminViewSQL[AdminViewUpcoming]+`),
 + count(*) FILTER (WHERE `+adminViewSQL[AdminViewActionable]+`),
 + concat(max(updated_at), '/', max(evidence_time))
-+ `+queueRows, args...).Scan(&c.NeedsApproval, &c.InProgress, &c.Failed, &c.Done, &c.Upcoming, &c.Actionable, &c.Revision)
++ `+queueRows, args...).Scan(&c.AsOfDay, &c.NeedsApproval, &c.InProgress, &c.Failed, &c.Done, &c.Upcoming, &c.Actionable, &c.Revision)
  	if err != nil {
  		return AdminViewCounts{}, fmt.Errorf("count admin request views: %w", err)
  	}
-@@ -1716,11 +1739,15 @@ type requestScanner interface {
+@@ -1716,11 +1738,15 @@ type requestScanner interface {
  }
  
  func scanRequest(row requestScanner) (*Request, error) {
@@ -1204,7 +1203,7 @@ index 1ead68c011d3eae5fd68961594f5a5e8e44bfd65..b3ba92850ccb97a4d65c44a749ce118b
  		&req.ID,
  		&req.Provider,
  		&req.MediaType,
-@@ -1752,7 +1779,11 @@ func scanRequest(row requestScanner) (*Request, error) {
+@@ -1752,7 +1778,11 @@ func scanRequest(row requestScanner) (*Request, error) {
  		&rawDetails,
  		&req.GrantedAppKeyID,
  		&req.GrantedAppName,
@@ -1312,7 +1311,7 @@ index 036d7be14950fb30c44feb9a8b94d813c450ff1d..cd7d8f97ed76a2d9b124c9f9c3d4c8e2
  	Failed        int
 diff --git a/internal/requests/upcoming_db_test.go b/internal/requests/upcoming_db_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..408df1a35374f61ace47340fddadd0783143e529
+index 0000000000000000000000000000000000000000..50e45b2f752738a2319e572617167b0daf179df8
 --- /dev/null
 +++ b/internal/requests/upcoming_db_test.go
 @@ -0,0 +1,199 @@
@@ -1352,7 +1351,7 @@ index 0000000000000000000000000000000000000000..408df1a35374f61ace47340fddadd078
 +	exec(`UPDATE krickrox_request_release SET eligible_on=$2::text::date WHERE request_id=$1`, prefix+"6", releaseDay(time.Now(), time.Local))
 +	exec(`UPDATE media_requests SET status='downloading' WHERE id=$1`, prefix+"7")
 +	counts, err := repo.CountAdminViews(ctx)
-+	if err != nil || counts.Actionable+counts.Upcoming != counts.InProgress {
++	if err != nil || calendarDate(counts.AsOfDay) == "" || counts.Actionable+counts.Upcoming != counts.InProgress {
 +		t.Fatalf("global partition %+v %v", counts, err)
 +	}
 +	seen := map[string]AdminView{}
@@ -1517,10 +1516,10 @@ index 0000000000000000000000000000000000000000..408df1a35374f61ace47340fddadd078
 +}
 diff --git a/internal/requests/upcoming_test.go b/internal/requests/upcoming_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..c323e410d39a532bff8a679895d0be97b38d2491
+index 0000000000000000000000000000000000000000..a0909adf0af765133c8296d045132c26df3541d8
 --- /dev/null
 +++ b/internal/requests/upcoming_test.go
-@@ -0,0 +1,55 @@
+@@ -0,0 +1,68 @@
 +package requests
 +
 +import (
@@ -1574,6 +1573,19 @@ index 0000000000000000000000000000000000000000..c323e410d39a532bff8a679895d0be97
 +	at := time.Date(2027, 3, 15, 3, 59, 0, 0, time.UTC)
 +	if releaseDay(at, zone) != "2027-03-14" || releaseDay(at.Add(time.Minute), zone) != "2027-03-15" {
 +		t.Fatal("DST calendar rollover")
++	}
++}
++
++func TestUpcomingRetryWindow(t *testing.T) {
++	now := time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC)
++	for failures, minimum := range map[int]time.Duration{1: 5 * time.Minute, 2: 10 * time.Minute, 20: 6 * time.Hour} {
++		first := nextReleaseCheck(now, releaseEvidence{}, failures, "fixture")
++		if delay := first.Sub(now); delay < minimum || delay >= minimum+2*time.Minute {
++			t.Fatalf("retry %d: %s", failures, delay)
++		}
++		if !first.Equal(nextReleaseCheck(now, releaseEvidence{}, failures, "fixture")) {
++			t.Fatal("retry changed across nodes")
++		}
 +	}
 +}
 diff --git a/internal/taskmanager/tasks/reconcile_requests.go b/internal/taskmanager/tasks/reconcile_requests.go
