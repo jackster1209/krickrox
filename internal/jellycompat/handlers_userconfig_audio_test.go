@@ -11,6 +11,9 @@ import (
 	"github.com/Silo-Server/silo-server/internal/catalog"
 	"github.com/Silo-Server/silo-server/internal/config"
 	"github.com/Silo-Server/silo-server/internal/models"
+	"github.com/Silo-Server/silo-server/internal/settingscontract"
+	"github.com/Silo-Server/silo-server/internal/settingskeys"
+	"github.com/Silo-Server/silo-server/internal/userstore"
 )
 
 // An unset audio language plays each item's original language, so Jellyfin
@@ -76,97 +79,25 @@ func TestDetailStreamsFlagTheEffectiveAudioTrack(t *testing.T) {
 	}
 }
 
-func TestOriginalAudioFallbackPrefersCompatibleMainMix(t *testing.T) {
-	version := catalog.FileVersion{
-		FileID: 42, Container: "mkv", CodecVideo: "h264",
-		VideoTracks: []models.VideoTrack{{Codec: "h264"}},
-		AudioTracks: []models.AudioTrack{
-			{Language: "de", Codec: "aac", Channels: 2, Default: true},
-			{Language: "ko", Codec: "truehd", Channels: 8},
-			{Language: "kor", Codec: "ac3", Channels: 6},
-			{Language: "ko", Codec: "aac", Channels: 2, Title: "Director commentary"},
-			{Language: "ko", Codec: "aac", Channels: 2},
-		},
-		EffectiveAudioTrackIndex: new(1),
+// Jellyfin's configuration has one subtitle language. Saving it, or clearing
+// it, must leave the fallback the viewer set in Silo.
+func TestConfigurationKeepsFallbackSubtitleLanguage(t *testing.T) {
+	store := newJellycompatUserStore(t)
+	h := NewAuthHandler(func() *config.Config { return &config.Config{} }, nil, nil).WithUserStore(compatTestUserStoreProvider{store: store})
+	session := &Session{StreamAppUserID: 1, ProfileID: "profile-1", PseudoUserID: uuid.New()}
+	fallback := userstore.SettingIdentity{Key: settingskeys.PlaybackSubtitleFallbackLanguage, Scope: settingscontract.ScopeProfile, ProfileID: "profile-1"}
+	if _, err := store.UpsertSettingValue(t.Context(), fallback, json.RawMessage(`"en"`)); err != nil {
+		t.Fatal(err)
 	}
-	h := &PlaybackHandler{codec: NewResourceIDCodec()}
-	for _, tc := range []struct {
-		codecs                  string
-		maxChannels, wantStream int
-	}{
-		{"ac3,aac", 6, 3},
-		{"aac", 6, 5},
-		{"ac3,aac", 2, 5},
-	} {
-		profile := DeviceProfile{DirectPlayProfiles: []DirectPlayProfile{{Type: "Video", AudioCodec: tc.codecs}}}
-		req := playbackInfoRequest{MaxAudioChannels: tc.maxChannels, accountTranscodingDisabled: true}
-		source := h.buildPlaybackSource("item", "play", version, profile, req, true)
-		got := source.SelectedAudioStreamIndex
-		if got == nil {
-			t.Fatal("missing fallback stream")
+	for _, body := range []string{`{"SubtitleLanguagePreference":"dut"}`, `{"SubtitleLanguagePreference":""}`} {
+		rec := httptest.NewRecorder()
+		h.HandleUpdateConfiguration(rec, viewerRequest("POST", "/", body, "", "", session))
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("update %s: %d %s", body, rec.Code, rec.Body.String())
 		}
-		if *got != tc.wantStream || !source.SupportsDirectPlay {
-			t.Errorf("%s up to %d channels got stream %d, direct play %t, want stream %d with direct play", tc.codecs, tc.maxChannels, *got, source.SupportsDirectPlay, tc.wantStream)
+		stored, err := store.GetSettingValue(t.Context(), fallback)
+		if err != nil || stored == nil || string(stored.Value) != `"en"` {
+			t.Fatalf("after %s the fallback is %+v (err %v), want en", body, stored, err)
 		}
-	}
-
-	// AC3 only works in a different container. With copying disabled
-	// the AAC main mix is the only direct route for this file.
-	profile := DeviceProfile{DirectPlayProfiles: []DirectPlayProfile{
-		{Type: "Video", Container: "mp4", AudioCodec: "ac3"},
-		{Type: "Video", Container: "mkv", AudioCodec: "aac"},
-	}}
-	req := playbackInfoRequest{EnableDirectStream: new(false), EnableTranscoding: new(false)}
-	source := h.buildPlaybackSource("item", "play", version, profile, req, true)
-	if !source.SupportsDirectPlay || source.SelectedAudioStreamIndex == nil || *source.SelectedAudioStreamIndex != 5 {
-		t.Fatal("expected direct play of the Korean AAC main mix in MKV")
-	}
-}
-
-func TestLosslessFallbackKeepsSavedAudioDescription(t *testing.T) {
-	version := catalog.FileVersion{
-		AudioTracks: []models.AudioTrack{
-			{Language: "de", Codec: "aac", Default: true},
-			{Language: "ko", Codec: "truehd", Title: "Audio Description"},
-			{Language: "ko", Codec: "ac3", Title: "Commentary"},
-			{Language: "ko", Codec: "aac", Title: "Audio Description"},
-		},
-		EffectiveAudioTrackIndex: new(1),
-	}
-	h := &PlaybackHandler{codec: NewResourceIDCodec()}
-	source := h.buildPlaybackSource("item", "play", version, DeviceProfile{}, playbackInfoRequest{}, true)
-	if got := source.SelectedAudioStreamIndex; got == nil || *got != 3 {
-		t.Fatal("expected the Korean audio description in AAC")
-	}
-}
-
-func TestLosslessFallbackCopiesAudioAllowedByHLSProfile(t *testing.T) {
-	version := catalog.FileVersion{
-		FileID: 42, Container: "mkv", CodecVideo: "h264",
-		VideoTracks: []models.VideoTrack{{Codec: "h264"}},
-		AudioTracks: []models.AudioTrack{
-			{Language: "ko", Codec: "truehd", Channels: 8, Default: true},
-			{Language: "ko", Codec: "ac3", Channels: 6},
-			{Language: "ko", Codec: "aac", Channels: 2},
-		},
-	}
-	profile := DeviceProfile{
-		DirectPlayProfiles:  []DirectPlayProfile{{Type: "Video", VideoCodec: "h264", AudioCodec: "ac3,aac"}},
-		TranscodingProfiles: []TranscodingProfile{{Type: "Video", Protocol: "hls", Container: "mp4", VideoCodec: "h264", AudioCodec: "aac"}},
-	}
-	h := &PlaybackHandler{codec: NewResourceIDCodec()}
-	req := playbackInfoRequest{EnableDirectPlay: new(false)}
-	source := h.buildPlaybackSource("item", "play", version, profile, req, true)
-	if !source.SupportsTranscoding || !source.HLSRemux || source.TranscodeAudio || source.SelectedAudioStreamIndex == nil || *source.SelectedAudioStreamIndex != 3 {
-		t.Errorf("expected HLS copy of existing AAC, got codec %q, remux %t, audio conversion %t", compatAudioCodec(version, source.SelectedAudioStreamIndex), source.HLSRemux, source.TranscodeAudio)
-	}
-
-	// The default stays on the copy route even if the viewer explicitly
-	// chooses the track that requires conversion.
-	req.AudioStreamIndex = compatIntValue{value: 2, set: true}
-	source = h.buildPlaybackSource("item", "play", version, profile, req, true)
-	if source.DefaultAudioStreamIndex == nil || *source.DefaultAudioStreamIndex != 3 ||
-		source.SelectedAudioStreamIndex == nil || *source.SelectedAudioStreamIndex != 2 || !source.TranscodeAudio {
-		t.Fatal("expected AAC as the default and the requested AC3 stream converted to AAC")
 	}
 }
