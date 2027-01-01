@@ -37,10 +37,12 @@ type SourcePreflightRequest struct {
 	Backend             string
 	Filter              string
 	Kind                SourceKind
-	RecipeVersion       string
-	HardwareDevice      string
-	DriverFingerprint   string
-	SourceRevision      SourceRevision
+	// Profile81RPU says the graph may apply a Profile 8.1 RPU; see GraphSource.
+	Profile81RPU      bool
+	RecipeVersion     string
+	HardwareDevice    string
+	DriverFingerprint string
+	SourceRevision    SourceRevision
 }
 
 // sourcePreflightCacheEntry stores a permanent success or a short-lived failure
@@ -232,7 +234,7 @@ func sourcePreflightKey(ctx context.Context, request SourcePreflightRequest, run
 		strings.TrimSpace(request.HardwareDevice),
 		driver,
 		string(request.Mode), string(request.Kind), request.Filter, request.RecipeVersion,
-		strconv.FormatBool(request.SoftwareVideoDecode),
+		strconv.FormatBool(request.SoftwareVideoDecode), strconv.FormatBool(request.Profile81RPU),
 	}, "\x00")
 	return request.SourceRevision.Fingerprint() + "\x00" + hashRevisionValue(executor), true
 }
@@ -697,9 +699,7 @@ func sourceConversionPreflightArgs(request SourcePreflightRequest, position floa
 			if device == "" {
 				device = defaultDRIRenderDevice
 			}
-			args = append(args, VAAPIInitDeviceArgs("va", device)...)
-			args = append(args, VAAPIOpenCLInitArgs("va", request.Filter, request.Kind)...)
-			args = append(args, "-filter_hw_device", "va")
+			args = append(args, VAAPIToneMapDeviceArgs("va", device, request.Filter, request.Kind)...)
 			if !request.SoftwareVideoDecode {
 				args = append(args, "-hwaccel", "vaapi", "-hwaccel_output_format", "vaapi")
 			}
@@ -707,8 +707,7 @@ func sourceConversionPreflightArgs(request SourcePreflightRequest, position floa
 			if device == "" {
 				device = "0"
 			}
-			args = append(args, CUDAInitDeviceArgs("cu", device)...)
-			args = append(args, "-filter_hw_device", "cu", "-hwaccel", "cuda", "-hwaccel_output_format", "cuda")
+			args = append(args, CUDADecodeDeviceArgs("cu", device)...)
 		case BackendVideoToolbox:
 			if request.SoftwareVideoDecode {
 				args = append(args, "-init_hw_device", "videotoolbox=vt", "-filter_hw_device", "vt")
@@ -741,6 +740,7 @@ func sourceConversionPreflightArgs(request SourcePreflightRequest, position floa
 // including the download path needed for legacy CUDA color conversion of SDR
 // bases and scale_vt's CPU download.
 func sourceConversionPreflightFilter(request SourcePreflightRequest) string {
+	request.Kind = GraphSource(request.Kind, request.Filter, request.Profile81RPU)
 	if request.Mode == ModeSoftware {
 		return SoftwareFilter(request.Kind, request.Filter)
 	}
@@ -759,7 +759,7 @@ func sourceConversionPreflightFilter(request SourcePreflightRequest) string {
 	}
 	if request.Backend == BackendNVENC {
 		if IsSDRSource(request.Kind) && !CUDASupportsSDR(request.Filter) {
-			return "hwdownload,format=" + NVENCSoftwareFallbackPixelFormat(request.SourceBitDepth) + "," + SoftwareFilter(request.Kind, "") + ",format=nv12,hwupload_cuda"
+			return "hwdownload,format=" + NVENCSoftwareFallbackPixelFormat(request.SourceBitDepth) + "," + SoftwareFilter(request.Kind, "") + ",format=nv12,hwupload"
 		}
 		return SourceParameters(request.Kind) + "," + CUDAFilterWith(request.Filter, request.Kind, 0) + "," + HDRMetadataRemovalFilter()
 	}
@@ -771,8 +771,11 @@ func sourceConversionPreflightFilter(request SourcePreflightRequest) string {
 		return intelOpenCLPreflightUpload(request) + filter + "," + HDRMetadataRemovalFilter()
 	}
 	filter := VAAPIFilter(request.Kind)
+	if VulkanToneMaps(request.Filter, request.Kind) {
+		filter = VulkanFilter(request.Kind, 0)
+	}
 	if request.SoftwareVideoDecode {
-		filter = SoftwareUploadFilter(request.Kind) + filter
+		filter = VAAPISoftwareUploadFilter(request.Filter, request.Kind) + filter
 	}
 	return filter + "," + HDRMetadataRemovalFilter()
 }

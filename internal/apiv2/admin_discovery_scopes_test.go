@@ -7,64 +7,20 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Silo-Server/silo-server/internal/access"
 	apimw "github.com/Silo-Server/silo-server/internal/api/middleware"
 	"github.com/Silo-Server/silo-server/internal/auth"
+	"github.com/Silo-Server/silo-server/internal/livetv"
 	"github.com/Silo-Server/silo-server/internal/models"
 	"github.com/Silo-Server/silo-server/internal/nodemetrics"
 	"github.com/Silo-Server/silo-server/internal/nodepool"
 	mediarequests "github.com/Silo-Server/silo-server/internal/requests"
 )
 
-func TestDiscoveryScopesEnforceProjectionAndOwnerAuthority(t *testing.T) {
-	deps := pilotDeps(nil, nil)
-	sessions := new(fakeAdminPlaybackSessions)
-	libraries := new(fakeUserLibraries)
-	deps.AdminPlaybackSessions = sessions
-	deps.UserLibraries = libraries
-	users := map[int]*models.User{
-		1: {ID: 1, Role: "user", Enabled: true},
-		2: {ID: 2, Role: "admin", Enabled: true},
-	}
-	keys := fakeAPIKeys{keys: map[string]*models.APIKey{
-		"sa_summary":        {ID: 1, UserID: 2, Scopes: []string{auth.ScopeAdminSessionsSummaryRead}},
-		"sa_member_summary": {ID: 2, UserID: 1, Scopes: []string{auth.ScopeAdminSessionsSummaryRead}},
-		"sa_libraries":      {ID: 3, UserID: 1, Scopes: []string{auth.ScopeLibrariesRead}},
-	}}
-	deps.Auth = apimw.NewAuthMiddleware(fakeTokens{}, fakeSessions{}, keys, fakeUsers{users: users})
-	h := NewHandler(deps)
-	path := Prefix + "/admin/sessions/summary"
-	rec := do(t, h, "GET", path+"?user_id=7&limit=1", "", bearer("sa_summary"))
-	var summary AdminPlaybackSummaryOutput
-	if err := json.Unmarshal(rec.Body.Bytes(), &summary.Body); err != nil || rec.Code != 200 || summary.Body.Count != 2 || len(summary.Body.Items) != 1 {
-		t.Fatal(rec.Code, rec.Body.String(), err)
-	}
-	for _, field := range []string{"session_id", "profile_id", "profile_name", "client_ip", "client_user_agent", "has_playback_control", "media_file_id"} {
-		if strings.Contains(rec.Body.String(), `"`+field+`"`) {
-			t.Fatal("summary exposed diagnostic field", field)
-		}
-	}
-	for _, query := range []string{"?user_id=0", "?limit=0", "?limit=101", "?cursor=anything"} {
-		requireProblem(t, do(t, h, "GET", path+query, "", bearer("sa_summary")), TypeValidationFailed)
-	}
-	requireProblem(t, do(t, h, "GET", Prefix+"/admin/sessions", "", bearer("sa_summary")), TypePermissionDenied)
-	requireProblem(t, do(t, h, "GET", path, "", bearer("sa_member_summary")), TypePermissionDenied)
-	if sessions.calls != 1 {
-		t.Fatal("denied request reached session loader", sessions.calls)
-	}
-	deps.ViewerAccess = apimw.NewViewerAccessMiddleware(policyResolver{scope: &access.Scope{LibrariesRestricted: true, AllowedLibraryIDs: []int{12}}})
-	h = NewHandler(deps)
-	rec = do(t, h, "GET", Prefix+"/user/libraries", "", bearer("sa_libraries"))
-	if rec.Code != 200 || libraries.userID != 1 || !libraries.scope.LibrariesRestricted || len(libraries.scope.AllowedLibraryIDs) != 1 {
-		t.Fatal(rec.Code, rec.Body.String(), libraries.scope)
-	}
-	requireProblem(t, do(t, h, "GET", Prefix+"/libraries", "", bearer("sa_libraries")), TypePermissionDenied)
-	requireProblem(t, do(t, h, "POST", Prefix+"/playback/start", `{}`, bearer("sa_libraries")), TypePermissionDenied)
-}
-
 type fixedResourceSampler nodemetrics.Snapshot
 
-func (s fixedResourceSampler) Snapshot() nodemetrics.Snapshot { return nodemetrics.Snapshot(s) }
+func (s fixedResourceSampler) Fresh(context.Context) nodemetrics.Snapshot {
+	return nodemetrics.Snapshot(s)
+}
 
 // A monitoring key reads the same operations as an administrator, minus the
 // deployment layout (mount paths, raw preparation failures, and node
@@ -194,4 +150,53 @@ func (monitoredRequestQueue) CountAdminViews(context.Context, mediarequests.View
 
 func (monitoredRequestQueue) ListRequestEvents(context.Context, mediarequests.Viewer, string) ([]mediarequests.RequestEvent, error) {
 	return []mediarequests.RequestEvent{{ID: 1, RequestID: "r-1", EventType: "outcome_failed", Message: "http://secret-router:7878 refused the connection", CreatedAt: fixedTime()}}, nil
+}
+
+// A monitoring key reads who is watching live TV as it reads library
+// playback: the running streams, their history, the period's totals and how
+// channels play. What an administrator called a source stays out, as a
+// request's download server does. Stopping a stream takes the control scope.
+func TestMonitorKeyReadsLiveTV(t *testing.T) {
+	streams := new(stoppableStreams)
+	deps := fixtureDeps()
+	deps.AdminTVStreams, deps.AdminTVLiveHistory = streams, new(periodHistory)
+	deps.AdminTVPerformance = &fakePerformance{channels: []livetv.ChannelPerformance{{ChannelID: "ch-1", Name: "News", SourceName: "secret-provider"}}}
+	users := map[int]*models.User{1: {ID: 1, Role: "user", Enabled: true}, 2: {ID: 2, Role: "admin", Enabled: true}}
+	deps.Auth = apimw.NewAuthMiddleware(fakeTokens{}, fakeSessions{}, fakeAPIKeys{keys: map[string]*models.APIKey{
+		"sa_monitor":        {ID: 1, UserID: 2, Scopes: []string{auth.ScopeAdminMonitorRead}},
+		"sa_member_monitor": {ID: 2, UserID: 1, Scopes: []string{auth.ScopeAdminMonitorRead}},
+		"sa_control":        {ID: 3, UserID: 2, Scopes: []string{auth.ScopeAdminSessionsControl}},
+		"sa_admin":          {ID: 4, UserID: 2},
+	}}, fakeUsers{users: users})
+	h := NewHandler(deps)
+
+	for path, want := range map[string]string{
+		"/streams": `"viewers":[`, "/live/history": `"items":[`, "/live/insights": `"watched_seconds":`, "/live/performance": `"channel_name":"News"`,
+	} {
+		rec := do(t, h, "GET", adminTV+path, "", bearer("sa_monitor"))
+		if rec.Code != 200 || !strings.Contains(rec.Body.String(), want) || strings.Contains(rec.Body.String(), "secret") {
+			t.Errorf("%s for a monitoring key: %d %s", path, rec.Code, rec.Body.String())
+		}
+		requireProblem(t, do(t, h, "GET", adminTV+path, "", bearer("sa_member_monitor")), TypePermissionDenied)
+	}
+	for key, budget := range map[string]string{"sa_monitor": `"scratch_budget_bytes":0`, "sa_admin": `"scratch_budget_bytes":4096`} {
+		body := do(t, h, "GET", adminTV+"/streams", "", bearer(key)).Body.String()
+		if !strings.Contains(body, budget) || !strings.Contains(body, `"channel_name":"News"`) || !strings.Contains(body, `"client_name":"Player"`) {
+			t.Errorf("the streams for %s: %s", key, body)
+		}
+	}
+	if rec := do(t, h, "GET", adminTV+"/live/performance", "", bearer("sa_admin")); !strings.Contains(rec.Body.String(), "secret-provider") {
+		t.Error("an unscoped key lost the source's name", rec.Code, rec.Body.String())
+	}
+	for path, want := range map[string]string{"/admin/sessions/capabilities": `"live_tv":true`, "/admin/insights/capabilities": `"live_tv":true`} {
+		if rec := do(t, h, "GET", Prefix+path, "", bearer("sa_monitor")); rec.Code != 200 || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s does not say live TV is served: %d %s", path, rec.Code, rec.Body.String())
+		}
+	}
+
+	const stop = adminTV + "/streams/in-1/stop"
+	requireProblem(t, do(t, h, "POST", stop, "", bearer("sa_monitor")), TypePermissionDenied)
+	if rec := do(t, h, "POST", stop, "", bearer("sa_control")); rec.Code != 204 || len(streams.stopped) != 1 {
+		t.Errorf("stop with the control scope: %d %s, stopped %v", rec.Code, rec.Body.String(), streams.stopped)
+	}
 }

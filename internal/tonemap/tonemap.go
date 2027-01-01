@@ -16,6 +16,7 @@ const (
 	HardwareFilterSiloOpenCL       = "silo_tonemap_opencl"
 	HardwareFilterOpenCL           = "tonemap_opencl"
 	HardwareFilterVAAPI            = "tonemap_vaapi"
+	HardwareFilterLibplacebo       = "libplacebo"
 	HardwareFilterSiloCUDA         = "silo_tonemap_cuda"
 	HardwareFilterCUDA             = "tonemap_cuda"
 	HardwareFilterSiloVideoToolbox = "silo_tonemap_vt"
@@ -138,6 +139,11 @@ const (
 	// an executor that applies the stream's RPU reshaping can convert it; read
 	// as plain PQ it comes out green and magenta.
 	SourceDolbyVision SourceKind = DynamicRangeDolbyVision
+	// SourcePQWithRPU is a SourcePQ base whose graph also applies the Dolby
+	// Vision Profile 8.1 RPU. Only GraphSource returns it, on the executor that
+	// runs the graph. It is never probed, advertised or put in a recipe, where
+	// the source stays SourcePQ and any executor can convert it.
+	SourcePQWithRPU SourceKind = "pq_with_rpu"
 )
 
 // SourceMetadata contains the catalog facts used to resolve an HDR base signal
@@ -602,6 +608,11 @@ func IsOpenCLFilter(filter string) bool {
 	return filter == HardwareFilterSiloOpenCL || filter == HardwareFilterOpenCL
 }
 
+// IsVulkanFilter reports whether filter is a Vulkan GPU tone-map filter.
+func IsVulkanFilter(filter string) bool {
+	return filter == HardwareFilterLibplacebo
+}
+
 // IsCUDAFilter reports whether filter is a CUDA GPU tone-map filter.
 func IsCUDAFilter(filter string) bool {
 	return filter == HardwareFilterSiloCUDA || filter == HardwareFilterCUDA
@@ -629,17 +640,53 @@ func CUDASupportsSDR(filter string) bool {
 // FilterAppliesDolbyVision reports whether a probed tone-map filter can apply
 // a Dolby Vision RPU, the only safe way to convert SourceDolbyVision. Silo
 // FFmpeg's silo_tonemap* filters and Jellyfin FFmpeg's tonemapx,
-// tonemap_opencl, and tonemap_cuda take apply_dovi; tonemap_vaapi, scale_vt,
-// and the Hable fallback do not.
+// tonemap_opencl, and tonemap_cuda take apply_dovi, and libplacebo takes
+// apply_dolbyvision; tonemap_vaapi, scale_vt, and the Hable fallback do not.
 func FilterAppliesDolbyVision(filter string) bool {
 	switch filter {
 	case SoftwareFilterSilo, SoftwareFilterBT2390,
 		HardwareFilterSiloOpenCL, HardwareFilterOpenCL,
 		HardwareFilterSiloCUDA, HardwareFilterCUDA,
-		HardwareFilterSiloVideoToolbox:
+		HardwareFilterSiloVideoToolbox, HardwareFilterLibplacebo:
 		return true
 	}
 	return false
+}
+
+// HasProfile81RPU reports whether track is Dolby Vision Profile 8.1: an HDR10
+// base (compatibility id 1) whose RPU refines it. Other profiles with a
+// standard base keep converting that base. The filters skip a dual-layer
+// Profile 7 RPU themselves, 8.4 stays on its HLG base, and AV1 Profile 10.1 has
+// not been compared against a reference.
+func HasProfile81RPU(track models.VideoTrack) bool {
+	return track.DVProfile == 8 && track.DVBLCompatID == 1 &&
+		track.DVConfigPresent && track.DVBLCompatIDPresent && track.DVBLPresent && track.DVRPUPresent
+}
+
+// FileHasProfile81RPU is HasProfile81RPU for file's primary video track.
+func FileHasProfile81RPU(file *models.MediaFile) bool {
+	return file != nil && len(file.VideoTracks) > 0 && HasProfile81RPU(file.VideoTracks[0])
+}
+
+// GraphSource returns the kind to build filter's graph for. A SourcePQ base
+// with a Profile 8.1 RPU becomes SourcePQWithRPU on Silo FFmpeg's filters and
+// libplacebo, which map it as the RPU describes and convert a stream that turns
+// out to have none as HDR10. Every other filter converts the base layer alone.
+func GraphSource(kind SourceKind, filter string, profile81RPU bool) SourceKind {
+	if !profile81RPU || kind != SourcePQ {
+		return kind
+	}
+	switch filter {
+	case SoftwareFilterSilo, HardwareFilterSiloOpenCL, HardwareFilterSiloCUDA,
+		HardwareFilterSiloVideoToolbox, HardwareFilterLibplacebo:
+		return SourcePQWithRPU
+	}
+	return kind
+}
+
+// graphAppliesRPU reports whether a graph built for kind applies the RPU.
+func graphAppliesRPU(kind SourceKind) bool {
+	return kind == SourceDolbyVision || kind == SourcePQWithRPU
 }
 
 // FilterConvertsFullRange reports whether a probed tone-map filter reads each
@@ -667,13 +714,12 @@ func softwareDolbyVisionOption(kind SourceKind) string {
 	return ""
 }
 
-// gpuDolbyVisionOption sets apply_dovi explicitly on tonemap_opencl and
-// tonemap_cuda. By default both reshape a standard base through any
-// single-layer RPU, tonemap_opencl depending on the GPU model, while every
-// other executor converts that base as declared. It is on only for
-// SourceDolbyVision, whose base only the RPU can map.
+// gpuDolbyVisionOption sets apply_dovi explicitly on the silo_tonemap filters,
+// tonemap_opencl and tonemap_cuda. By default they reshape a standard base
+// through any single-layer RPU, tonemap_opencl depending on the GPU model. It is
+// on only for the kinds whose graph applies the RPU.
 func gpuDolbyVisionOption(kind SourceKind) string {
-	if kind == SourceDolbyVision {
+	if graphAppliesRPU(kind) {
 		return ":apply_dovi=1"
 	}
 	return ":apply_dovi=0"
@@ -701,6 +747,64 @@ type Capability struct {
 // Capabilities is the validated executor inventory for one server or node.
 type Capabilities []Capability
 
+// ProbeResult keeps live retry information separate from the routes that
+// passed. A worker can have pending checks even if no route passed.
+type ProbeResult struct {
+	Capabilities
+	VulkanTimeouts
+}
+
+// VulkanTimeouts tracks only the source kinds a Vulkan deadline left
+// unverified. It travels in the live worker header, never in stored reports.
+type VulkanTimeouts struct {
+	kinds []SourceKind
+}
+
+// Clone isolates the result from changes to a pooled inventory.
+func (p *ProbeResult) Clone() ProbeResult {
+	result := *p
+	result.Capabilities = slices.Clone(p.Capabilities)
+	result.kinds = slices.Clone(p.kinds)
+	return result
+}
+
+// Merge includes a worker's validated routes and outstanding checks.
+func (p *ProbeResult) Merge(other ProbeResult) {
+	p.Capabilities = append(p.Capabilities, other.Capabilities...)
+	for _, kind := range other.kinds {
+		p.MarkVulkanTimeout(kind)
+	}
+}
+
+// MarkVulkanTimeout records a kind left unverified by a Vulkan deadline.
+func (v *VulkanTimeouts) MarkVulkanTimeout(kind SourceKind) {
+	if ValidSourceKind(kind) && !IsSDRSource(kind) && kind != SourcePQFullRange && !slices.Contains(v.kinds, kind) {
+		v.kinds = append(v.kinds, kind)
+	}
+}
+
+// VulkanTimedOut reports whether the probe needs an early retry.
+func (v *VulkanTimeouts) VulkanTimedOut() bool {
+	return len(v.kinds) != 0
+}
+
+// VulkanTimedOutFor includes checks skipped after an opening PQ timeout.
+func (v *VulkanTimeouts) VulkanTimedOutFor(kind SourceKind) bool {
+	return slices.Contains(v.kinds, kind)
+}
+
+// ProbePending reports whether a missing route could become available on
+// retry. A validated route allowed by policy can be used immediately.
+func (p *ProbeResult) ProbePending(policy Policy, kind SourceKind) bool {
+	return policy.Allows(ModeHardware) && p.VulkanTimedOutFor(kind) && !p.SupportsPolicy(policy, kind)
+}
+
+// ExecutorPending checks the exact mode frozen into an existing recipe.
+// A software route cannot satisfy a request for a pending hardware route.
+func (p *ProbeResult) ExecutorPending(mode Mode, kind SourceKind) bool {
+	return mode == ModeHardware && p.ProbePending(PolicyHardwareOnly, kind)
+}
+
 // lookup finds an executor of the requested mode that supports the source kind.
 func (c Capabilities) lookup(mode Mode, kind SourceKind) (Capability, bool) {
 	for _, capability := range c {
@@ -709,6 +813,18 @@ func (c Capabilities) lookup(mode Mode, kind SourceKind) (Capability, bool) {
 		}
 	}
 	return Capability{}, false
+}
+
+// rpuVerdict reports whether the executor of mode that runs filter passed the
+// SourceDolbyVision conversion. tested is false when the inventory selected
+// another filter, which says nothing about this one.
+func (c Capabilities) rpuVerdict(mode Mode, filter string) (passed, tested bool) {
+	for _, capability := range c {
+		if capability.Mode == mode && capability.Filter == filter {
+			return slices.Contains(capability.SourceKinds, SourceDolbyVision), true
+		}
+	}
+	return false, false
 }
 
 // Supports reports whether a validated executor can process the source kind.

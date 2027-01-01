@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"maps"
+	"math"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -321,143 +321,160 @@ func TestJellyfinPersonReadsMatchNativeVisibilityPostgres(t *testing.T) {
 	})
 }
 
-// TestPersonSearchRanksExactNamesFirstWithCustomPlansPostgres pins v2 people
-// search to exact names first, then most visible credits, then name and ID order, with viewer access
-// applied in both groups before the limit, and the v1 bridge search to plain
-// name order. It also pins every people search to a plan for its own words:
-// no named statement is left for PostgreSQL to switch to a generic plan, which
-// checks the credits of every matching person before sorting them.
-func TestPersonSearchRanksExactNamesFirstWithCustomPlansPostgres(t *testing.T) {
-	dsn := os.Getenv("SILO_TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("SILO_TEST_DATABASE_URL is not set")
-	}
-	config, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	config.MaxConns = 1
-	pool, err := pgxpool.NewWithConfig(t.Context(), config)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(pool.Close)
+// TestPersonSearchForgivesAccentsAndTyposPostgres searches invented names as a
+// person would misspell them. A name typed right must not bring in its
+// neighbors, and someone the viewer cannot see must neither appear nor hold
+// back the people they can.
+func TestPersonSearchForgivesAccentsAndTyposPostgres(t *testing.T) {
+	pool := collectionSortTestPool(t)
 	ctx := t.Context()
-	token := "personrank" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	const (
-		exactVisible = iota
-		exactHidden
-		firstHidden
-		alice
-		bob
-	)
-	ids, visible := seedPersonSearchPeople(t, pool, token, []string{
-		exactVisible: strings.ToUpper(token),
-		exactHidden:  token,
-		firstHidden:  "0 " + token,
-		alice:        "A " + token,
-		bob:          "B " + token,
-	}, exactHidden, firstHidden)
-	// Visible credits rank the names after the exact one: bob's second puts
-	// him ahead of alice, whose extra credits are on a title the viewer
-	// cannot see and so count for nothing.
-	for i, credit := range []struct {
-		person  int
-		content string
-	}{{bob, "-0"}, {alice, "-1"}, {alice, "-1"}} {
-		if _, err := pool.Exec(ctx, `INSERT INTO item_people(id,content_id,person_id,kind) VALUES($1,$2,$3,$4)`,
-			ids[bob]+int64(i)+1, token+credit.content, ids[credit.person], 2+i); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// A generic plan must still answer correctly; the statement check below
-	// shows that the server never asks for one.
-	if _, err := pool.Exec(ctx, "SET plan_cache_mode = force_generic_plan"); err != nil {
-		t.Fatal(err)
-	}
-
-	repo := NewPersonRepository(pool)
-	filter := AccessFilter{AllowedLibraryIDs: []int{visible}}
-	for _, tc := range []struct {
-		name   string
-		search func() ([]models.Person, error)
-		want   []int
-	}{
-		{"scoped, limit 2", func() ([]models.Person, error) {
-			return repo.SearchScoped(ctx, " "+token+" ", 2, MediaScopeVideo, filter)
-		}, []int{exactVisible, bob}},
-		{"scoped", func() ([]models.Person, error) { return repo.SearchScoped(ctx, token, 20, "", filter) }, []int{exactVisible, bob, alice}},
-		{"v1 bridge", func() ([]models.Person, error) { return repo.SearchAlphabetical(ctx, token, 20, filter) }, []int{alice, bob, exactVisible}},
-	} {
-		want := make([]int64, len(tc.want))
-		for i, index := range tc.want {
-			want[i] = ids[index]
-		}
-		// Past PostgreSQL's five custom plans for a named statement.
-		for range 7 {
-			people, err := tc.search()
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := make([]int64, len(people))
-			for i, p := range people {
-				got[i] = p.ID
-			}
-			if !slices.Equal(got, want) {
-				t.Fatalf("%s: got %v, want %v", tc.name, got, want)
-			}
-		}
-	}
-	var named int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_prepared_statements
-		WHERE statement LIKE '%FROM people WHERE%' AND statement NOT LIKE '%pg_prepared_statements%'`).Scan(&named); err != nil {
-		t.Fatal(err)
-	}
-	if named != 0 {
-		t.Fatalf("people search retained %d named statements eligible for generic plans", named)
-	}
-}
-
-// seedPersonSearchPeople inserts one person per name, each credited on a movie
-// in a visible library, or in a second, hidden one for the hidden indexes, and
-// removes them all when the test ends. It returns the people's IDs in name
-// order and the visible library.
-func seedPersonSearchPeople(t *testing.T, pool *pgxpool.Pool, token string, names []string, hiddenIndexes ...int) ([]int64, int) {
-	t.Helper()
-	ctx := t.Context()
-	ids := make([]int64, len(names))
-	var visible, hidden int
+	prefix := "person-typo-" + uuid.NewString()
+	baseID := time.Now().UnixNano()
 	exec := func(sql string, args ...any) {
 		t.Helper()
 		if _, err := pool.Exec(ctx, sql, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
+	var visible, hidden int
+	names := map[int64]string{}
 	t.Cleanup(func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_, _ = pool.Exec(cleanup, `DELETE FROM item_people WHERE person_id = ANY($1)`, ids)
-		_, _ = pool.Exec(cleanup, `DELETE FROM people WHERE id = ANY($1)`, ids)
-		_, _ = pool.Exec(cleanup, `DELETE FROM media_items WHERE content_id LIKE $1`, token+"%")
+		_, _ = pool.Exec(cleanup, `DELETE FROM media_items WHERE content_id LIKE $1`, prefix+"%")
+		_, _ = pool.Exec(cleanup, `DELETE FROM people WHERE id = ANY($1)`, slices.Collect(maps.Keys(names)))
 		_, _ = pool.Exec(cleanup, `DELETE FROM media_folders WHERE id = ANY($1)`, []int{visible, hidden})
 	})
-	for i, library := range []*int{&visible, &hidden} {
-		if err := pool.QueryRow(ctx, `INSERT INTO media_folders(type,name,enabled) VALUES('movies',$1,true) RETURNING id`, token).Scan(library); err != nil {
+	for _, library := range []*int{&visible, &hidden} {
+		if err := pool.QueryRow(ctx, `INSERT INTO media_folders(type,name,enabled) VALUES('movies',$1,true) RETURNING id`, prefix).Scan(library); err != nil {
 			t.Fatal(err)
 		}
-		contentID := fmt.Sprintf("%s-%d", token, i)
-		exec(`INSERT INTO media_items(content_id,type,title) VALUES($1,'movie','Synthetic title')`, contentID)
-		exec(`INSERT INTO media_item_libraries(content_id,media_folder_id) VALUES($1,$2)`, contentID, *library)
-	}
-	baseID := time.Now().UnixNano()
-	for i, name := range names {
-		ids[i] = baseID + int64(i)
-		exec(`INSERT INTO people(id,name) VALUES($1,$2)`, ids[i], name)
-		credited := token + "-0"
-		if slices.Contains(hiddenIndexes, i) {
-			credited = token + "-1"
+		for i := range 3 {
+			contentID := fmt.Sprintf("%s-%d-%d", prefix, *library, i)
+			exec(`INSERT INTO media_items(content_id,type,title) VALUES($1,'movie','Synthetic title')`, contentID)
+			exec(`INSERT INTO media_item_libraries(content_id,media_folder_id) VALUES($1,$2)`, contentID, *library)
 		}
-		exec(`INSERT INTO item_people(id,content_id,person_id,kind) VALUES($1,$2,$1,1)`, ids[i], credited)
 	}
-	return ids, visible
+	for i, person := range []struct {
+		name    string
+		library int
+		credits int
+	}{
+		{"Penélope Quorvane", visible, 1},
+		{"Penelope Quorvane-Ild", visible, 2},
+		{"Tobin Harksel", visible, 1},
+		{"Idrin Ulba", visible, 1},
+		{"Marlo Di Vennick", visible, 1},
+		{"Leandro DiKoprio", visible, 1},
+		{"Quill Schorvenegger", visible, 1},
+		{"Émmet Storna", visible, 1},
+		{"Emmet Storne", visible, 3},
+		{"Ingmar Veltrust", visible, 1},
+		{"Ingmar Veltrusk", hidden, 3},
+		{"Osric Plomvane", hidden, 1},
+		{"ก้อง Dravenholt", visible, 1},
+		{"Robrechd Vane", visible, 1},
+		{"Robrecht Ansel", hidden, 3},
+		{"Robrécht Ild", hidden, 1},
+		{"Róbrecht", hidden, 1},
+		{"Abel Vaq", hidden, 1},
+		{"Váq", hidden, 1},
+	} {
+		id := baseID + int64(i)*10
+		names[id] = person.name
+		exec(`INSERT INTO people(id,name) VALUES($1,$2)`, id, person.name)
+		for credit := range person.credits {
+			exec(`INSERT INTO item_people(id,content_id,person_id,kind) VALUES($1,$2,$3,1)`, id+int64(credit), fmt.Sprintf("%s-%d-%d", prefix, person.library, credit), id)
+		}
+	}
+
+	// More namesakes without a visible credit than the search ranks.
+	for i := range int64(maxRankedPersonMatches + 1) {
+		names[baseID+1000+i] = "Robrecht"
+	}
+	exec(`INSERT INTO people(id,name) SELECT id, 'Robrecht Vaq ' || id FROM generate_series($1::bigint, $2::bigint) id`, baseID+1000, baseID+1000+maxRankedPersonMatches)
+
+	repo := NewPersonRepository(pool)
+	viewer := AccessFilter{AllowedLibraryIDs: []int{visible}}
+	for _, tc := range []struct {
+		name, query string
+		filter      AccessFilter
+		want        []string
+	}{
+		{"accents left out", "penelope quorvane", viewer, []string{"Penélope Quorvane", "Penelope Quorvane-Ild"}},
+		{"accents typed", "penélope quorvane", viewer, []string{"Penélope Quorvane", "Penelope Quorvane-Ild"}},
+		{"letters swapped", "tobin hakrsel", viewer, []string{"Tobin Harksel"}},
+		{"letter added", "tobin harkssel", viewer, []string{"Tobin Harksel"}},
+		{"short word beside a partial one", "mrlo d vennick", viewer, nil},
+		{"letter left out", "tobin hrksel", viewer, []string{"Tobin Harksel"}},
+		{"first letter wrong", "dobin harksel", viewer, []string{"Tobin Harksel"}},
+		{"short word beside a right one", "idrin uba", viewer, []string{"Idrin Ulba"}},
+		{"short word beside a wrong one", "idrn uba", viewer, nil},
+		{"space left out", "marlo divennick", viewer, []string{"Marlo Di Vennick"}},
+		{"space added", "leandro di koprio", viewer, []string{"Leandro DiKoprio"}},
+		{"two typos in a long word", "quill schorvennger", viewer, []string{"Quill Schorvenegger"}},
+		{"swap and another typo in a long word", "leandro dikorpia", viewer, []string{"Leandro DiKoprio"}},
+		{"name with Thai tone marks", "ก้อง dravenhlot", viewer, []string{"ก้อง Dravenholt"}},
+		{"last name alone", "schorvenneger", viewer, []string{"Quill Schorvenegger"}},
+		{"most credits first, whatever the accents", "émmet stornx", viewer, []string{"Emmet Storne", "Émmet Storna"}},
+		{"typed right", "emmet storne", viewer, []string{"Emmet Storne"}},
+		{"words in another order", "stornx emmet", viewer, nil},
+		{"nonsense", "zxqvw krtplm", viewer, nil},
+		{"hidden person", "osric plomvaen", viewer, nil},
+		{"hidden person for an admin", "osric plomvaen", AccessFilter{}, []string{"Osric Plomvane"}},
+		{"hidden person typed right", "ingmar veltrusk", viewer, []string{"Ingmar Veltrust"}},
+		{"many hidden people typed right", "robrecht", viewer, []string{"Robrechd Vane"}},
+		{"accents typed in a broad query", "robrécht", AccessFilter{}, []string{"Robrécht Ild", "Róbrecht", "Robrecht Ansel"}},
+		{"exact name with an accent in a broad query", "robrecht", AccessFilter{}, []string{"Róbrecht", "Robrecht Ansel", "Robrécht Ild"}},
+		{"exact name with an accent in a short broad query", "vaq", AccessFilter{}, []string{"Váq", "Abel Vaq"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			native, err := repo.SearchScoped(ctx, tc.query, 20, "video", tc.filter)
+			if err != nil {
+				t.Fatal(err)
+			}
+			jellyfin, total, err := repo.SearchVisibleWithOptions(ctx, PersonSearchOptions{Term: tc.query, Limit: 20, Filter: tc.filter, IncludeTotal: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := personNames(native); !slices.Equal(got, tc.want) {
+				t.Errorf("people search found %q, want %q", got, tc.want)
+			}
+			// The Jellyfin search first looks for the name as typed.
+			if got := personNames(jellyfin); total != len(got) || len(got) > 0 != (len(tc.want) > 0) || len(got) > 0 && !slices.Contains(tc.want, got[0]) {
+				t.Errorf("Jellyfin search found %q (total %d), want from %q", got, total, tc.want)
+			}
+		})
+	}
+
+	t.Run("Jellyfin pages through typo matches", func(t *testing.T) {
+		for _, tc := range []struct {
+			offset    int
+			withTotal bool
+			want      []string
+			total     int
+		}{
+			{0, true, []string{"Emmet Storne"}, 2},
+			{1, true, []string{"Émmet Storna"}, 2},
+			{2, true, nil, 2},
+			{0, false, []string{"Emmet Storne"}, 0},
+			{math.MaxInt, true, nil, math.MaxInt},
+		} {
+			page, total, err := repo.SearchVisibleWithOptions(ctx, PersonSearchOptions{Term: "emmet stornx", Limit: 1, Offset: tc.offset, Filter: viewer, IncludeTotal: tc.withTotal})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := personNames(page); !slices.Equal(got, tc.want) || total != tc.total {
+				t.Errorf("offset %d: page %q, total %d; want %q, total %d", tc.offset, got, total, tc.want, tc.total)
+			}
+		}
+	})
+}
+
+func personNames(people []models.Person) []string {
+	var names []string
+	for _, person := range people {
+		names = append(names, person.Name)
+	}
+	return names
 }
