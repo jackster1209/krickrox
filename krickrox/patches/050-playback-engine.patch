@@ -1,6 +1,6 @@
-From 8d82e458e174217ebbbb88725340a87858ec7205 Mon Sep 17 00:00:00 2001
+From abe0e26adc3debf759e0e487b894a46c79c2b745 Mon Sep 17 00:00:00 2001
 From: KrickRox build <build@krickrox.invalid>
-Date: Fri, 1 Jan 2027 08:33:58 +0000
+Date: Fri, 1 Jan 2027 13:29:06 +0000
 Subject: [PATCH] feat(playback): add opt-in playback policy objects and pinned
  video constraints
 
@@ -21,7 +21,7 @@ Keep the existing policy and playback protocol as the baseline. Resolve administ
  internal/backup/tables.go                     |    2 +-
  internal/jellycompat/handlers_playback.go     |    9 +-
  internal/jellycompat/playback_engine.go       |   37 +
- internal/jellycompat/playback_engine_test.go  |   40 +
+ internal/jellycompat/playback_engine_test.go  |   41 +
  internal/jellycompat/router.go                |    4 +
  internal/jellycompat/streams.go               |   21 +
  internal/playback/admin_policy.go             |    1 +
@@ -52,7 +52,7 @@ Keep the existing policy and playback protocol as the baseline. Resolve administ
  web/src/lib/adminNavigation.ts                |    8 +
  web/src/pages/AdminPlaybackPolicies.test.tsx  |  135 ++
  web/src/pages/AdminPlaybackPolicies.tsx       |  875 +++++++++++++
- 46 files changed, 6840 insertions(+), 7 deletions(-)
+ 46 files changed, 6841 insertions(+), 7 deletions(-)
  create mode 100644 internal/api/handlers/playback_engine.go
  create mode 100644 internal/api/handlers/playback_engine_test.go
  create mode 100644 internal/apiv2/admin_playback_engine.go
@@ -2012,19 +2012,20 @@ index 0000000000000000000000000000000000000000..0370d8fe0d9f512dae0e77eedfecc49b
 +func allowVersion(catalog.FileVersion) bool { return true }
 diff --git a/internal/jellycompat/playback_engine_test.go b/internal/jellycompat/playback_engine_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..9bb3d446a1f33765108cdf2a415366f85185d74f
+index 0000000000000000000000000000000000000000..2066d8abb13e5088451830422c997ec85976e368
 --- /dev/null
 +++ b/internal/jellycompat/playback_engine_test.go
-@@ -0,0 +1,40 @@
+@@ -0,0 +1,41 @@
 +package jellycompat
 +
 +import (
 +	"context"
 +	"errors"
-+	"github.com/Silo-Server/silo-server/internal/catalog"
-+	"github.com/Silo-Server/silo-server/internal/playback/engine"
 +	"testing"
 +	"time"
++
++	"github.com/Silo-Server/silo-server/internal/catalog"
++	"github.com/Silo-Server/silo-server/internal/playback/engine"
 +)
 +
 +func TestEngineCompat(t *testing.T) {
@@ -2993,7 +2994,7 @@ index 0000000000000000000000000000000000000000..c37cc44e1ab76b68fc2eca7e3da5a049
 +}
 diff --git a/internal/playback/engine_video.go b/internal/playback/engine_video.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..c9f104e3819ad31aa8a20ca8354b22b587c3fb69
+index 0000000000000000000000000000000000000000..7e2474624e75ad1cb6aae0287f23be6ed2511b75
 --- /dev/null
 +++ b/internal/playback/engine_video.go
 @@ -0,0 +1,130 @@
@@ -3110,7 +3111,7 @@ index 0000000000000000000000000000000000000000..c9f104e3819ad31aa8a20ca8354b22b5
 +		return true
 +	}
 +	plan := r.Plan
-+	if plan.Delivery != DeliveryTranscodeHLSV3 || r.PlayMethod != PlayTranscode || !(r.TargetVideoCodec == "h264" || r.TargetVideoCodec == "hevc") {
++	if plan.Delivery != DeliveryTranscodeHLSV3 || r.PlayMethod != PlayTranscode || (r.TargetVideoCodec != "h264" && r.TargetVideoCodec != "hevc") {
 +		return !p.RestrictsCopy(file)
 +	}
 +	if long == 0 {
@@ -3252,7 +3253,7 @@ index 0000000000000000000000000000000000000000..7afa9b4235e128cab7e46d3138aed545
 +}
 diff --git a/internal/playback/planstore/engine.go b/internal/playback/planstore/engine.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..8277946a50a0889d4a9fdcaa98ca4ce7c73c9c94
+index 0000000000000000000000000000000000000000..9c1fbacc46bcd237842735d9f2bf2d24d79ee721
 --- /dev/null
 +++ b/internal/playback/planstore/engine.go
 @@ -0,0 +1,151 @@
@@ -3342,8 +3343,8 @@ index 0000000000000000000000000000000000000000..8277946a50a0889d4a9fdcaa98ca4ce7
 +		}
 +	}
 +	c.Generation++
-+	data, err := json.Marshal(document{c.Objects, c.Scopes})
-+	if err != nil || len(data) > 512*1024 {
++	data, _ := json.Marshal(document{c.Objects, c.Scopes})
++	if len(data) == 0 || len(data) > 512*1024 {
 +		return c, engine.ErrInvalid
 +	}
 +	_, err = tx.Exec(ctx, `UPDATE playback_engine SET enabled=$1, generation=$2, document=CASE WHEN $3 THEN document ELSE $4::jsonb END WHERE singleton`, c.Enabled, c.Generation, off, data)
