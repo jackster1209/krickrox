@@ -230,6 +230,7 @@ type apiError struct {
 // MediaType is Silo-facing: "movie" or "series". Series-specific fields are
 // zero-valued for movies and vice versa.
 type MediaDetail struct {
+	Releases      []Release `json:"-"`
 	MediaType     string
 	ID            int
 	IMDbID        string

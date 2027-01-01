@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Silo-Server/silo-server/internal/api/handlers"
 	mediarequests "github.com/Silo-Server/silo-server/internal/requests"
@@ -181,6 +182,7 @@ type AdminRequestCapabilitiesOutputBody struct {
 	RoutingSeriesStatus  bool `json:"routing_series_status" doc:"Whether series routing rules take series_statuses and exclude_series_statuses conditions. Send them only when true. With several API servers, add such conditions only once every server reports true: a server without them ignores them and routes as if the rule had none"`
 	DiscoverLayout       bool `json:"discover_layout" doc:"Whether the Requests Discover page's layout can be edited under /admin/request-discover"`
 	DiscoverListOrder    bool `json:"discover_list_order" doc:"Whether an mdblist Discover row takes list.order. Send it only when true"`
+	UpcomingRequests     bool `json:"upcoming_requests,omitempty" doc:"Supports upcoming and actionable queue views"`
 	RequestPosters       bool `json:"request_posters" doc:"Whether admin request reads return poster_url, a path on this server that serves the request's TMDB poster (getAdminRequestPoster)"`
 }
 
@@ -229,6 +231,7 @@ func registerAdminRequests(reg *Registry) {
 		out.Body.RoutingSeriesStatus = out.Body.Routing
 		_, out.Body.DiscoverLayout = reg.deps.AdminRequests.(adminRequestDiscover)
 		out.Body.DiscoverListOrder = out.Body.DiscoverLayout
+		_, out.Body.UpcomingRequests = reg.deps.AdminRequests.(adminRequestQueue)
 		_, out.Body.RequestPosters = reg.requestPosters()
 		return out, nil
 	})
@@ -289,13 +292,22 @@ func (reg *Registry) listAdminRequests(ctx context.Context, cursors *Cursors, in
 	}
 	v := adminRequestViewer(ctx)
 	scope := CursorScope{OperationID: opListAdminRequests, Security: strconv.Itoa(v.UserID) + "/" + v.ProfileID, Filter: in.filterKey(), Sort: adminRequestSort, Tiebreaker: "id"}
+	upcoming := in.View == string(mediarequests.AdminViewUpcoming)
+	if upcoming {
+		scope.Sort = "eligible_on,-created_at"
+	}
 	var before *mediarequests.RequestPageKey
 	if in.Cursor != "" {
 		before = new(mediarequests.RequestPageKey)
 		if p := cursors.Decode(scope, in.Cursor, before); p != nil {
 			return nil, p
 		}
-		if before.ID == "" || before.CreatedAt.IsZero() {
+		_, dateErr := time.Parse(time.DateOnly, before.EligibleOn)
+		valid := before.EligibleOn == "" && !before.Undated
+		if upcoming {
+			valid = (before.Undated && before.EligibleOn == "") || (!before.Undated && dateErr == nil)
+		}
+		if before.ID == "" || before.CreatedAt.IsZero() || !valid {
 			return nil, NewProblem(TypeInvalidCursor, "The cursor position is invalid.")
 		}
 	}
@@ -312,7 +324,15 @@ func (reg *Registry) listAdminRequests(ctx context.Context, cursors *Cursors, in
 	if len(rows) > in.Limit {
 		rows = rows[:in.Limit]
 		last := rows[len(rows)-1]
-		next, err = cursors.Encode(scope, mediarequests.RequestPageKey{ID: last.ID, CreatedAt: last.CreatedAt})
+		key := mediarequests.RequestPageKey{ID: last.ID, CreatedAt: last.CreatedAt}
+		if upcoming {
+			if last.QueueRelease == nil {
+				return nil, NewProblem(TypeInternalError, "Missing queue position.")
+			}
+			key.EligibleOn = last.QueueRelease.EligibleOn
+			key.Undated = key.EligibleOn == ""
+		}
+		next, err = cursors.Encode(scope, key)
 		if err != nil {
 			return nil, NewProblem(TypeInternalError, "Unable to encode cursor.")
 		}
@@ -321,6 +341,9 @@ func (reg *Registry) listAdminRequests(ctx context.Context, cursors *Cursors, in
 	withhold := scopedAPIKey(ctx)
 	for _, r := range rows {
 		item := mediaRequestOf(r, v)
+		if upcoming || in.View == string(mediarequests.AdminViewActionable) {
+			item.QueueRelease = r.QueueRelease
+		}
 		reg.setRequestPosterURL(&item, r)
 		if withhold {
 			withholdRequestDeployment(&item)

@@ -202233,5 +202233,1349 @@
       "type": 0,
       "value": "\u200F\u202EWrapped year\u202C"
     }
+  ],
+  "web.admin.playbackPolicy.unavailable": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo playback options are installed.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.title": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPlayback policy\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.global": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAll accounts\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.account": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAccount\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.device": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDevice\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.upstream": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EServer default\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.network": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic bandwidth estimates\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.hevc": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHEVC decoder bitrate for original video\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.level": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAllow higher HEVC level tags up to a custom bitrate\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.decoderRate": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDecoder limit (kbps)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.levelRate": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHigher-level limit (kbps)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.warning": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EChanges apply on the next playback attempt. Ignoring estimates can cause buffering. Higher decoder limits can cause playback failures. Test on one signed-in device first.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.scopeHint": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EViewer choices and access limits still apply. Decoder changes require a registered login. 1 Mbps equals 1,000 kbps.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.automatic": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.advisory": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAdvisory (keep learning)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.disabled": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDisabled (stop learning)\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.reported": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReported\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.override": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ECustom\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.unlimited": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo explicit limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.inherit": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInherit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.inherited": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInherited\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.effective": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEffective\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.save": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESave policy\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.reset": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReset to inherited values\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.error": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnable to save. Check the values and device login, then reload to check for changes.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.load": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy unavailable\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.reload": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReload\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.saved": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESaved for the next playback attempt\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.range": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEnter a whole number from 100 to 1,000,000 kbps.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.registration": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESign in again on this device before adding an override. You can still clear the stored rule.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.revision": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERevision\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.raw": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EClient estimate / observed throughput\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.stored": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EProbe / playback sample\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.learned": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELearned limit / expiry\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.budget": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEffective estimate / automatic budget\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.caps": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EViewer / server caps\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.quality": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EViewer quality\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.files": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERequested / selected file\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.source": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EVideo codec / kbps / level\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.decoder": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReported / effective HEVC limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.levelBounds": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDecoder level / reported / effective limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.hdr": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHDR10 output limit\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.route": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDelivery / reason\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.copy": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOriginal video copied\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.encode": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EVideo encoded\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.adaptation": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAdaptation reasons\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.operation": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOperation / failure\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.ignored": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic estimates ignored for planning\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.unknown": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EA dash indicates missing evidence or no bound. Rates are in kbps.\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.unregistered": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnregistered\u202C"
+    }
+  ],
+  "web.admin.playbackPolicy.evidence": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDecoder evidence\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.tab": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUpcoming\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.empty": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo requests are waiting for release.\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.link": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EView upcoming releases\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.digital": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDigital\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.physical": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPhysical\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.series": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESeries premiere\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.homeTbd": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAwaiting home release\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.season": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESeason\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.tbd": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ETBD\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownMovie": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHome release unverified\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownSeries": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAir date unverified\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.homeReason": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EWaiting for a digital or physical release in the US. The date is an estimate.\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.seriesReason": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EWaiting for the series premiere or the next outstanding season to start.\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.unverifiedReason": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERelease information is missing or out of date. This request stays in progress.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.title": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPlayback Policy Engine\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.intro": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESet playback rules for device groups and individual receivers.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.overview": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOverview\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.management": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy Management\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.objects": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy Objects\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.results": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EResults\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.off": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEngine off\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.on": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEngine on\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.turnOn": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEnable engine\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.turnOff": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDisable engine\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.switchHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EChanges apply to new playback starts. Active sessions keep their captured decisions.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.generation": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EGeneration\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.enabled": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEnabled\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.disabled": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDisabled\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.unlinked": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnlinked\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.coverage": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExisting Device Policies\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.coverageHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ECounts include only settings saved on the receiver. Last observed facts are estimates. Location may change with each session.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.empty": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo saved device overrides on this page.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.active": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EActive\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.dormant": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDormant or unenrolled\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.partial": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPartially superseded\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.full": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EFully superseded\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.conditional": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EConditional\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.same": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESame value\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.observed": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELast observed\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.unknown": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnknown\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.previous": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPrevious\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.next": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENext\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.newObject": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENew policy object\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.name": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EName\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.description": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDescription\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.save": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESave\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.remove": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDelete policy\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.edit": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEdit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.affects": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELinked scopes affected by this edit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.newHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENew objects start disabled and unlinked. Save first, then enable and link the object.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.network": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic bandwidth handling\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.decoder": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHEVC decoder bitrate\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.level": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHEVC level bitrate exception\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.dimensions": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMaximum delivered dimensions\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.vc1": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EProhibit VC-1 video copy\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.networkHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EGlobal or receiver only. Use only account and receiver filters. Advisory ignores estimates but keeps advice. Disabled also suppresses advice. Explicit caps still apply.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.decoderHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EFor registered receivers. Adjust original-video bitrate eligibility without granting decode support. Reported restores the client limit.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.levelHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReceiver links only. Change only the level bitrate threshold. Picture and buffer checks remain in force.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.dimensionsHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELimit both edges to 1280 × 720 or 1920 × 1080. No PPO cap cancels an ordinary inherited limit.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.vc1Help": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERequire another compatible version or video encoding for VC-1. Disabled restores normal negotiation.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.encode": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMay require video transcoding.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.inherit": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENot configured\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.automatic": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAutomatic\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.advisory": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAdvisory\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.reported": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReported\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.override": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOverride\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.unlimited": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo explicit limit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.none": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo PPO cap\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.size720": [
+    {
+      "type": 0,
+      "value": "\u200F\u202E720p\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.size1080": [
+    {
+      "type": 0,
+      "value": "\u200F\u202E1080p\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.filters": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EConditions\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.filterHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMatch any included choice in each field. All specified fields must match. Exclusions take priority. Unknown details cannot match a specified field.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.account": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAccount\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.receiver": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReceiver\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.location": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELocation\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.platform": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPlatform\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.type": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDevice type\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.include": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInclude\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.exclude": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExclude\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.global": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EGlobal\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.tree": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EScope tree\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.receivers": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERegistered receivers\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.receiverHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReceiver links follow the account and device. Type and platform ancestors depend on the current session.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.blocked": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EBlock ordinary inheritance\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.parents": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAncestor links\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.links": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELocal links in priority order\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.link": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELink object\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.unlink": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnlink\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.up": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMove up\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.down": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMove down\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.enforced": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEnforced\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.orderHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEnforced ancestors win first. Otherwise the closest scope wins. Within a scope, enforced links win, then the smallest order wins.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.blockedLink": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EBlocked\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.attempt": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAttempt or session ID\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.lookup": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EShow result\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.historical": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ECaptured at playback start\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.old": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo engine trace was recorded for this attempt.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.baseline": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExisting policy\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.winners": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EWinning settings\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.skipped": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExcluded or overridden links\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.truncated": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAdditional reasons were omitted.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.delivery": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPlayback method\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.constraints": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EManual quality, viewer cap and server cap\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.nearest": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENearest applicable scope\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.enforced_ancestor": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHighest enforced scope\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.link_order": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHigher link priority\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.reload": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReload\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.conflict": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EA newer edit was saved. Reload to discard this draft and read the current settings.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.error": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ECould not complete this request. Check the values and receiver registration, then try again.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.loading": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELoading…\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.saved": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EChanges saved.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.facts": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EReceiver facts\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.noFacts": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPre-start advice uses only available account and receiver facts. Device reports are estimates.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.open": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOpen captured policy result\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.invalid": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EThe configuration cannot be read. Disable the engine before repairing the saved configuration.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.video": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EVideo\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.bandwidth": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENetwork\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.copy": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EVideo copied\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.notCopied": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EVideo encoded or unavailable\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.unavailable": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo recorded decision\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.output": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EOutput\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.effective": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEffective policy\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.delete": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDelete\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.unlinkDelete": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUnlink and delete\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.deleted": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy deleted.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.cancel": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ECancel\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.confirmDelete": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDelete this policy?\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.unlinkImpact": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAll links listed below will also be removed.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.impact": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENew playback sessions will use the remaining applicable settings. Current sessions keep their decisions. This cannot be undone.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.max_playback_bitrate": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EMaximum playback bitrate\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.max_playback_bitrateHelp": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELimits combined video and audio bitrate per stream. Leave blank to inherit. Higher-bitrate media may need transcoding.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.mbpsError": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEnter 0.1 to 1,000 Mbps with up to three decimal places.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.blank": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInherit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.phone": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPhone\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.tv": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ETV\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.tablet": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ETablet\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.desktop": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDesktop\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.android": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAndroid\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.ios": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EiOS\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.tvos": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EtvOS\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.roku": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERoku\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.web": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EWeb\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.windows": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EWindows\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.macos": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EmacOS\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.linux": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELinux\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.firetv": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EFire TV\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.local": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ELocal\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.remote": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERemote\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.search": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESearch\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.noneFound": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo matches\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.removeChoice": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERemove\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.retry": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERetry\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.lookupError": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ECould not load choices. Saved selections are unchanged.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.opposite": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESelected on the other side\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.overlap": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EIncluded and excluded. Exclusion takes priority.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.maxChoices": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESelect up to 32 choices.\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.policyCap": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy limit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.effectiveCap": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EEffective limit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.reasonviewer": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EStricter viewer limit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.reasonserver": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EStricter server limit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.reasonpolicy_encode": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy requires a bounded transcode\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.reasonpolicy": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPolicy limit applies\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.noCap": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo policy bitrate limit\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.includeaccount": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInclude accounts\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.excludeaccount": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExclude accounts\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.includereceiver": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInclude receivers\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.excludereceiver": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExclude receivers\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.includetype": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInclude device types\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.excludetype": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExclude device types\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.includeplatform": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInclude platforms\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.excludeplatform": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExclude platforms\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.includelocation": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EInclude locations\u202C"
+    }
+  ],
+  "web.admin.playbackEngine.excludelocation": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EExclude locations\u202C"
+    }
   ]
 }

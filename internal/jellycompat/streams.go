@@ -220,6 +220,10 @@ func isCompatHEVCV1Route(r *http.Request) bool {
 // validateCompatHLSRoute checks that the request arrived on the one versioned
 // route compatHLSRoutePathSegment names for source.
 func validateCompatHLSRoute(w http.ResponseWriter, r *http.Request, source PlaybackMediaSource) bool {
+	if !source.engineAllowsHLS() {
+		writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
+		return false
+	}
 	if isCompatHEVCV1Route(r) == compatHLSUsesHEVCV1Route(source) &&
 		isCompatAudioV2Route(r) == compatHLSUsesAudioV2Route(source) &&
 		isCompatRemuxV1Route(r) == compatHLSUsesRemuxV1Route(source) &&
@@ -606,6 +610,14 @@ func (h *PlaybackHandler) HandleVideoStream(w http.ResponseWriter, r *http.Reque
 		if writeIfPlaySessionUnreadable(w, r, err) {
 			return
 		}
+		if errors.Is(err, errEngineUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", errEngineUnavailable.Error())
+			return
+		}
+		if errors.Is(err, errEngineRestricted) {
+			writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
+			return
+		}
 		if errors.Is(err, errServerBitrateScopeUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", "The server could not resolve the stream bitrate limit")
 			return
@@ -679,6 +691,11 @@ func (h *PlaybackHandler) HandleVideoStream(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if !source.engineAllowsCopy(file) {
+		h.teardownPlaySession(context.WithoutCancel(r.Context()), playSession, nil, nil)
+		writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
+		return
+	}
 	seekSeconds := seekSecondsFromTicks(r.URL.Query().Get("StartTimeTicks"))
 	if d := float64(source.Version.Duration); d > 0 && seekSeconds > d {
 		seekSeconds = d
@@ -902,6 +919,11 @@ func (h *PlaybackHandler) HandleMasterManifest(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		h.endPlayIfFileGone(r, playSession, err)
 		writeCompatFileLookupError(w, r, source.FileID, err)
+		return
+	}
+	if compatHLSCopiesVideo(*source) && !source.engineAllowsCopy(file) {
+		h.teardownPlaySession(context.WithoutCancel(r.Context()), playSession, nil, nil)
+		writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
 		return
 	}
 	upstreamSession, err := h.sessionMgr.GetSession(playSession.UpstreamSessionID)
@@ -3479,6 +3501,9 @@ func (h *PlaybackHandler) ensureTranscodeSessionWithToneMapMode(
 		}
 		return nil, fmt.Errorf("resolve file: %w", err)
 	}
+	if !source.engineAllowsHLS() || (compatHLSCopiesVideo(source) && !source.engineAllowsCopy(file)) {
+		return nil, errEngineRestricted
+	}
 	if err := os.MkdirAll(h.TranscodeDir, 0o755); err != nil {
 		return nil, fmt.Errorf("prepare transcode dir: %w", err)
 	}
@@ -4267,6 +4292,9 @@ func (h *PlaybackHandler) restartCompatTranscodeForAudioSelection(
 	if err != nil {
 		return false, err
 	}
+	if !source.engineAllowsHLS() || (compatHLSCopiesVideo(source) && !source.engineAllowsCopy(file)) {
+		return false, errEngineRestricted
+	}
 	// The player holds a keyframe-planned session's playlist, planned from the
 	// beginning. The node starts the replacement in a new output directory and
 	// plans only a run from the beginning, so restart from the recipe's start,
@@ -4324,6 +4352,11 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
 	if err != nil {
 		return nil, nil, errServerBitrateScopeUnavailable
 	}
+	req := playbackInfoRequest{serverBitrateCapKbps: serverBitrateCapKbps, streamLocation: string(streamlocation.FromContext(ctx)), episode: detail.Type == compatEpisodeType}
+	allowed, err := h.versionAllowed(ctx, session.StreamAppUserID, &req)
+	if err != nil {
+		return nil, nil, err
+	}
 	allow4KTranscode := h.allow4KVideoTranscode(ctx)
 	for _, version := range detail.Versions {
 		// Reused requests and reports may omit MediaSourceId. Keep their
@@ -4331,10 +4364,33 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
 		if sourceFromRoute && int64(version.FileID) != routeFileID {
 			continue
 		}
-		source := h.buildPlaybackSource(routeID, playSessionID, version, DeviceProfile{}, playbackInfoRequest{serverBitrateCapKbps: serverBitrateCapKbps, streamLocation: string(streamlocation.FromContext(ctx)), episode: detail.Type == compatEpisodeType}, allow4KTranscode)
+		if !allowed(version) {
+			if sourceFromRoute || mediaSourceIDsEqual(h.codec.EncodeIntID(EncodedIDMediaSource, int64(version.FileID)), mediaSourceID) {
+				return nil, nil, errEngineRestricted
+			}
+			continue
+		}
+		source := h.buildPlaybackSource(routeID, playSessionID, version, DeviceProfile{}, req, allow4KTranscode)
+		if req.engineBudget {
+			// Static sessions negotiate no encoder or account conversion rights.
+			source.SupportsTranscoding = false
+		}
 		sources = append(sources, source)
 	}
-
+	if req.engineBudget && mediaSourceID == "" && !sourceFromRoute {
+		slices.SortStableFunc(sources, func(a, b PlaybackMediaSource) int {
+			if a.SupportsDirectPlay == b.SupportsDirectPlay {
+				return 0
+			}
+			if a.SupportsDirectPlay {
+				return -1
+			}
+			return 1
+		})
+	}
+	if len(sources) == 0 && !sourceFromRoute {
+		return nil, nil, errEngineRestricted
+	}
 	ps := &PlaybackSession{
 		ID:                  playSessionID,
 		CompatToken:         session.Token,
@@ -4351,7 +4407,7 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
 	}
 	matched := playbackRouteSource(ps, mediaSourceID, true, true)
 	if matched != nil {
-		if serverBitrateCapKbps > 0 && !matched.SupportsDirectPlay {
+		if req.serverBitrateCapKbps > 0 && !matched.SupportsDirectPlay {
 			return nil, nil, errServerBitrateDirectUnavailable
 		}
 		ps.StaticSourceID = matched.ID

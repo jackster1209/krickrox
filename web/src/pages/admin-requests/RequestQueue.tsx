@@ -1,3 +1,4 @@
+import { QueueRelease } from "./QueueRelease";
 import { RequestAppAttribution } from "@/components/RequestAppAttribution";
 import { useEffect, useMemo, useState } from "react";
 import type { MouseEvent } from "react";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAdminUsers } from "@/hooks/queries/admin/users";
 import {
+  queueDenied,
   useAdminCancelMediaRequest,
   useAdminRequestCounts,
   useAdminRequestQueue,
@@ -45,6 +47,7 @@ import {
   parseRequestQueueView,
   REQUEST_QUEUE_VIEWS,
   targetServerName,
+  queueTransport,
   type RequestQueueAction,
   type RequestQueueMediaFilter,
   type RequestQueueView,
@@ -73,23 +76,33 @@ type BulkDone = (failedIds: string[]) => void;
  * filter, and the rows of the chosen view with the actions it allows.
  * `?view=` names the view and `?user=` limits the rows to one account.
  */
-export function RequestQueue() {
+export function RequestQueue({ split = false }: { split?: boolean }) {
+  const views = REQUEST_QUEUE_VIEWS.filter((v) => split || v.value !== "upcoming");
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
-  const urlView = parseRequestQueueView(searchParams.get("view"));
+  const requested = parseRequestQueueView(searchParams.get("view"));
+  const urlView = requested === "upcoming" && !split ? undefined : requested;
   const userId = parseRequestQueueUser(searchParams.get("user"));
-  const counts = useAdminRequestCounts();
+  const [denied, setDenied] = useState(false);
+  const counts = useAdminRequestCounts({ enabled: !denied });
   const refresh = useRefreshRequestQueue();
 
   // Without a view in the link, open on what needs approval, or on what is
   // under way when nothing does, and name that view in the link.
   const countsSettled = counts.data !== undefined || counts.isError;
   useEffect(() => {
-    if (urlView || !countsSettled) return;
+    if (urlView || !countsSettled || denied) return;
     const next = new URLSearchParams(searchParams);
-    next.set("view", counts.data ? defaultRequestQueueView(counts.data) : "needs_approval");
+    next.set(
+      "view",
+      requested === "upcoming"
+        ? "in_progress"
+        : counts.data
+          ? defaultRequestQueueView(counts.data)
+          : "needs_approval",
+    );
     setSearchParams(next, { replace: true });
-  }, [urlView, countsSettled, counts.data, searchParams, setSearchParams]);
+  }, [denied, requested, urlView, countsSettled, counts.data, searchParams, setSearchParams]);
 
   const [search, setSearch] = useState("");
   const q = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
@@ -101,7 +114,16 @@ export function RequestQueue() {
   );
 
   const queueFilter = (view: RequestQueueView) => ({
-    view,
+    view: queueTransport(view, split),
+    snapshot:
+      split && (view === "in_progress" || view === "upcoming")
+        ? JSON.stringify([
+            counts.data?.as_of_day,
+            counts.data?.queue_revision,
+            counts.data?.actionable,
+            counts.data?.upcoming,
+          ])
+        : undefined,
     q,
     mediaType: mediaType === "all" ? undefined : mediaType,
     requestedByUserId: userId,
@@ -116,6 +138,8 @@ export function RequestQueue() {
   const openedRows = useAdminRequestQueue(queueFilter(urlView ?? "needs_approval"), {
     enabled: false,
   });
+  const blocked = queueDenied(openedRows.error) || queueDenied(counts.error);
+  if (blocked && !denied) setDenied(true);
   const openRequest = opened
     ? newerRequest(
         openedRows.data?.pages.flatMap((page) => page.items).find((row) => row.id === opened.id),
@@ -198,6 +222,13 @@ export function RequestQueue() {
     setPrompt(null);
   }
 
+  if (blocked || denied)
+    return (
+      <EmptyPanel
+        title={t("web.admin.requests.page.unavailable.title")}
+        detail={t("web.admin.requests.page.unavailable.detail")}
+      />
+    );
   const username = (id?: number) => (id === undefined ? undefined : usernames.get(id));
   const filterByUser = (id: number) => updateParams((params) => params.set("user", String(id)));
   const filtered = q !== "" || mediaType !== "all" || userId !== undefined;
@@ -211,9 +242,9 @@ export function RequestQueue() {
       >
         <div className="-mx-4 overflow-x-auto px-4 pb-1 [scrollbar-width:thin] sm:mx-0 sm:px-0">
           <TabsList aria-label={t("web.admin.requests.queue.viewsLabel")} className="w-max">
-            {REQUEST_QUEUE_VIEWS.map((view) => (
+            {views.map((view) => (
               <TabsTrigger key={view.value} value={view.value} className="px-3">
-                {t(view.label)} <ViewCount view={view.value} counts={counts.data} />
+                {t(view.label)} <ViewCount view={view.value} counts={counts.data} split={split} />
               </TabsTrigger>
             ))}
           </TabsList>
@@ -281,11 +312,24 @@ export function RequestQueue() {
         </div>
 
         {urlView ? (
-          REQUEST_QUEUE_VIEWS.map((view) => (
+          views.map((view) => (
             <TabsContent key={view.value} value={view.value}>
               <QueueList
                 view={view.value}
                 emptyText={t(view.empty)}
+                upcomingLink={
+                  split && view.value === "in_progress" && !filtered && counts.data?.upcoming ? (
+                    <Button
+                      variant="outline"
+                      onClick={() => updateParams((p) => p.set("view", "upcoming"))}
+                    >
+                      {[
+                        t("web.admin.upcomingRequests.link"),
+                        numberText(counts.data.upcoming),
+                      ].join(SEPARATOR)}
+                    </Button>
+                  ) : null
+                }
                 filter={queueFilter(view.value)}
                 filtered={filtered}
                 username={username}
@@ -376,12 +420,15 @@ function reasonDialogText(t: Translate, prompt: ReasonPrompt | null) {
 function ViewCount({
   view,
   counts,
+  split,
 }: {
+  split: boolean;
   view: RequestQueueView;
   counts: AdminRequestCounts | undefined;
 }) {
   if (!counts) return null;
-  const count = counts[view];
+  const count = counts[queueTransport(view, split)];
+  if (count == null) return null;
   return (
     <span
       className={cn(
@@ -401,6 +448,7 @@ function ViewCount({
 function QueueList({
   view,
   emptyText,
+  upcomingLink,
   filter,
   filtered,
   username,
@@ -412,6 +460,7 @@ function QueueList({
 }: {
   view: RequestQueueView;
   emptyText: string;
+  upcomingLink: React.ReactNode;
   filter: Parameters<typeof useAdminRequestQueue>[0];
   filtered: boolean;
   username: (id?: number) => string | undefined;
@@ -488,7 +537,9 @@ function QueueList({
               : t("web.admin.requests.queue.allClear")
           }
           detail={filtered ? t("web.admin.requests.queue.noMatches.detail") : emptyText}
-        />
+        >
+          {upcomingLink}
+        </EmptyPanel>
       ) : (
         <div
           className={cn(
@@ -674,6 +725,7 @@ function QueueRow({
           >
             {request.title}
           </Link>
+          <QueueRelease request={request} />
           <p className="text-muted-foreground text-xs">
             {[
               request.year ? numberText(request.year) : null,

@@ -49,6 +49,7 @@ import (
 	"github.com/Silo-Server/silo-server/internal/noderouting"
 	"github.com/Silo-Server/silo-server/internal/nodesource"
 	"github.com/Silo-Server/silo-server/internal/playback"
+	"github.com/Silo-Server/silo-server/internal/playback/engine"
 	"github.com/Silo-Server/silo-server/internal/streamlocation"
 	"github.com/Silo-Server/silo-server/internal/streamtoken"
 	"github.com/Silo-Server/silo-server/internal/subtitles"
@@ -80,6 +81,7 @@ type playbackInfoRequest struct {
 	// episode says the item is an episode, which picks its end-credits
 	// window (see PlaybackMediaSource.EndCreditsStart).
 	episode                             bool
+	engineBudget                        bool
 	streamLocation                      string
 	SiloSeekReanchor                    bool            `json:"SiloSeekReanchor"`
 	UserID                              string          `json:"UserId"`
@@ -373,6 +375,7 @@ type PlaybackWatchStopConfirmer interface {
 
 // PlaybackHandler serves Jellyfin playback negotiation endpoints.
 type PlaybackHandler struct {
+	engineState    func(context.Context, bool) (engine.Config, error)
 	cfg            *config.Config
 	content        ContentService
 	codec          *ResourceIDCodec
@@ -2667,6 +2670,11 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 			req.MediaSourceID = pathMediaSourceID
 		}
 	}
+	allowed, err := h.versionAllowed(r.Context(), session.StreamAppUserID, &req)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", errEngineUnavailable.Error())
+		return
+	}
 	unreadableSkipped := false
 	const toneMapUnavailableMessage = "Tone-map capability discovery is temporarily unavailable"
 	toneMapProbePending := false
@@ -2684,7 +2692,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 		}
 		// The native planner refuses a file ffprobe rejected (#1810); offering
 		// it here would hand the client a source that fails in its player.
-		if version.Unreadable {
+		if version.Unreadable || !allowed(version) {
 			unreadableSkipped = true
 			continue
 		}
@@ -2866,6 +2874,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 		// rules them out, they have no route either way (#3215).
 		uncapped := req
 		uncapped.serverBitrateCapKbps = 0
+		uncapped.engineBudget = false
 		// A tone-map lookup this check is the first to need can fail for a
 		// moment; like the loop above, that is retryable, not "nothing plays".
 		toneMapUnavailable := ""
@@ -3095,6 +3104,9 @@ func (h *PlaybackHandler) buildPlaybackSource(
 	}
 	// Unknown source rates cannot establish that a copy fits a client ceiling.
 	bitrateRequiresEncode := maxBitrate > 0 && (version.Bitrate <= 0 || int64(version.Bitrate)*1000 > maxBitrate)
+	if req.engineBudget && maxBitrate > 0 && !playback.FitsMediaBudget(version.Bitrate, version.VideoTracks, version.AudioTracks, max(int(maxBitrate/1000), 1)) {
+		bitrateRequiresEncode = true
+	}
 	targetAudioChannels := 2
 	if req.MaxAudioChannels == 1 {
 		targetAudioChannels = 1
@@ -3143,6 +3155,9 @@ func (h *PlaybackHandler) buildPlaybackSource(
 			encodeCeilingKbps:     max(ceilingKbps, 0),
 			h264EncodeCeilingKbps: max(h264CeilingKbps, 0),
 		},
+	}
+	if req.engineBudget {
+		planner.base.EngineBudgetKbps = max(int(maxBitrate/1000), 1)
 	}
 	defaultIndex := defaultAudioStreamIndex(version)
 	source, hasPlan := planner.planAudioFallback(defaultIndex)

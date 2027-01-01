@@ -205,6 +205,10 @@ func planPlaybackV3(input PlannerInputV3) PlannerResultV3 {
 		}
 		return terminalPlannerResultV3(TerminalAudioConversionUnsupportedV3, message, false)
 	}
+	if input.CopyPolicy.PolicyCap() > 0 && input.RequestedFile != nil && !input.RequestedFile.IsAudioOnly() {
+		input.CopyPolicy = input.CopyPolicy.WithBudget(optionalValueV3(input.Request.BandwidthCapKbps), input.ServerBitrateCapKbps)
+		input.ServerBitrateCapKbps = minPositiveV3(input.ServerBitrateCapKbps, input.CopyPolicy.PolicyCap())
+	}
 	p := &candidatePlannerV3{input: memoizeLookupsV3(input), file: file}
 	p.source = SourceDescriptorFromFileV3(file, input.AudioTrackIndex)
 	requestCapKbps := optionalValueV3(input.Request.BandwidthCapKbps)

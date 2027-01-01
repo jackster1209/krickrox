@@ -303,6 +303,13 @@ const PAGES = {
     icon: MonitorSmartphone,
     href: "/admin/devices",
   },
+  playbackPolicies: {
+    labelKey: "web.admin.playbackEngine.title",
+    descriptionKey: "web.admin.playbackEngine.intro",
+    keywords: ["policy", "engine", "receiver", "bandwidth", "HEVC", "VC-1"],
+    icon: PlayCircle,
+    href: "/admin/playback/policies",
+  },
   playbackHistory: {
     labelKey: "web.admin.shell.nav.page.playbackHistory.label",
     descriptionKey: "web.admin.shell.nav.page.playbackHistory.description",
@@ -605,6 +612,7 @@ export const ADMIN_NAV_SECTIONS: AdminNavSection[] = [
       navPage(PAGES.historyImport),
     ]),
     navTopic("playback", "web.admin.shell.nav.topic.playback", PlayCircle, [
+      navPage(PAGES.playbackPolicies),
       navPage(PAGES.playbackHistory, "web.admin.shell.nav.item.history"),
       navPage(PAGES.markers, "web.admin.shell.nav.item.skipMarkers"),
       navPage(PAGES.nodes),

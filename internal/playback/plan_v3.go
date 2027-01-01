@@ -60,7 +60,9 @@ const (
 )
 
 type PlannerInputV3 struct {
-	Request StartRequestV3
+	// CopyPolicy only governs original video. It is never supplied by a client.
+	CopyPolicy AdminPolicy
+	Request    StartRequestV3
 	// ServerBitrateCapKbps is an administrator-owned, per-attempt ceiling.
 	// Unlike a client's bandwidth preference it must fail closed.
 	ServerBitrateCapKbps int
@@ -287,7 +289,8 @@ func applyServerBitrateCapV3(input *PlannerInputV3, file *models.MediaFile, sour
 	// known total rate can establish that a source-preserving route fits.
 	capKbps := optionalValueV3(input.Request.BandwidthCapKbps)
 	totalBitrateKbps := normalizeBitrateKbpsV3(file.Bitrate)
-	return totalBitrateKbps <= 0 || totalBitrateKbps > capKbps || source.BitrateKbps > capKbps
+	return totalBitrateKbps <= 0 || totalBitrateKbps > capKbps || source.BitrateKbps > capKbps ||
+		!FitsMediaBudget(file.Bitrate, file.VideoTracks, file.AudioTracks, input.CopyPolicy.MediaBudget())
 }
 
 // Native HLS consumers use hvc1/dvh1 byte recipes. Web MediaSource clients
@@ -1911,6 +1914,9 @@ func audioRemuxFitsServerCapV3(input PlannerInputV3, file *models.MediaFile, aac
 		return false
 	}
 	_, aacKbps := ResolveAACOutputV3(aacChannels, 0)
+	if limit := input.CopyPolicy.MediaBudget(); limit > 0 {
+		return aacKbps < limit && FitsMediaBudget(file.Bitrate, file.VideoTracks, nil, limit-aacKbps)
+	}
 	return totalBitrateKbps+aacKbps <= optionalValueV3(input.Request.BandwidthCapKbps)
 }
 

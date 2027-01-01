@@ -1083,6 +1083,16 @@ func (c *Client) WatchProviders(ctx context.Context, mediaType, region string) (
 // A detail is cached for mediaDetailCacheTTL, and concurrent callers for one
 // title share a fetch. Each caller gets its own copy.
 func (c *Client) GetMediaDetail(ctx context.Context, mediaType string, id int) (*MediaDetail, error) {
+	return c.mediaDetail(ctx, mediaType, id, true)
+}
+
+// GetReleaseDetail uses the detail cache and configured limiter. On a cache miss
+// the worker owns the fetch, so cancellation also ends the underlying HTTP call.
+func (c *Client) GetReleaseDetail(ctx context.Context, mediaType string, id int) (*MediaDetail, error) {
+	return c.mediaDetail(ctx, mediaType, id, false)
+}
+
+func (c *Client) mediaDetail(ctx context.Context, mediaType string, id int, shared bool) (*MediaDetail, error) {
 	if id <= 0 {
 		return nil, fmt.Errorf("tmdb: media id must be > 0 (got %d)", id)
 	}
@@ -1117,6 +1127,20 @@ func (c *Client) GetMediaDetail(ctx context.Context, mediaType string, id int) (
 			return cloneMediaDetail(cached), nil
 		}
 	}
+	load := func(fetchCtx context.Context) (*MediaDetail, error) {
+		detail, err := fetch(fetchCtx)
+		if err != nil {
+			return nil, err
+		}
+		if c.mediaDetailCache != nil {
+			c.mediaDetailCache.Set(cacheKey, detail, mediaDetailCacheTTL)
+		}
+		return detail, nil
+	}
+	if !shared {
+		d, err := load(ctx)
+		return cloneMediaDetail(d), err
+	}
 	// DoChan + select for the same reason as cachedCertification: the shared
 	// fetch survives any one caller's disconnect, and each caller stops
 	// waiting on its own cancellation.
@@ -1128,14 +1152,7 @@ func (c *Client) GetMediaDetail(ctx context.Context, mediaType string, id int) (
 		}
 		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sharedFetchTimeout)
 		defer cancel()
-		detail, err := fetch(fetchCtx)
-		if err != nil {
-			return nil, err
-		}
-		if c.mediaDetailCache != nil {
-			c.mediaDetailCache.Set(cacheKey, detail, mediaDetailCacheTTL)
-		}
-		return detail, nil
+		return load(fetchCtx)
 	})
 	select {
 	case <-ctx.Done():
@@ -1160,6 +1177,7 @@ func cloneMediaDetail(detail *MediaDetail) *MediaDetail {
 	}
 	cloned := *detail
 	cloned.Genres = slices.Clone(detail.Genres)
+	cloned.Releases = slices.Clone(detail.Releases)
 	if detail.Certifications != nil {
 		cloned.Certifications = make(map[string][]string, len(detail.Certifications))
 		for country, certs := range detail.Certifications {
@@ -1200,6 +1218,7 @@ func normalizeMovieDetail(resp *movieDetailResponse) *MediaDetail {
 		Status:           resp.Status,
 		Homepage:         resp.Homepage,
 		ContentRating:    pickMovieCertification(resp.ReleaseDates),
+		Releases:         movieReleases(resp.ReleaseDates),
 		USCertification:  pickUSMovieCertification(resp.ReleaseDates),
 		Certifications:   movieCertifications(resp.ReleaseDates),
 		OriginalLanguage: resp.OriginalLanguage,

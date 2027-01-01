@@ -53,6 +53,8 @@ var loggedTables = []string{"activity_log", "operational_logs", "policy_decision
 	// Provisioning status and placement from the current deployment must not
 	// be replayed by a restored backup.
 	tablePluginProvisionStatus, "plugin_provision_placement",
+	// Admin release evidence is rebuilt from the request and provider after restore.
+	"krickrox_request_release",
 	// Plugin builds for other platforms: a server fetches its own again
 	// from the catalog.
 	"plugin_platform_archives",
@@ -91,6 +93,7 @@ const (
 // restoredDataTables are the server's data: the library, catalog,
 // metadata, accounts and profiles with their data, and configuration.
 var restoredDataTables = strings.Fields(`
+	playback_engine playback_engine_edits playback_policy_revisions
 	abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
 	audiobook_chapter_overrides audiobook_series book_info_files autoscan_settings autoscan_sources client_diagnostic_reports custom_overlay_items custom_overlays dashboard_metric_daily
 	dashboard_node_egress_daily download_artifacts

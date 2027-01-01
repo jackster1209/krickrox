@@ -3002,6 +3002,14 @@ func (s *Service) presentRequests(ctx context.Context, reqs []*Request) (map[str
 		}
 	}
 	out := make(map[string]bool, len(reqs))
+	observed := map[string][]SeasonProgress{}
+	// Reuse this pass's batched counts. A partial import can move a
+	// request either way before the next scheduled provider lookup.
+	defer func() {
+		if repo, ok := s.store.(*Repository); ok && len(observed) > 0 {
+			repo.invalidateSeasonEvidence(ctx, observed)
+		}
+	}()
 	// Season requests whose series is in the library, by series content ID.
 	seasonRequests := map[string][]*Request{}
 	for mediaType, group := range byType {
@@ -3020,6 +3028,10 @@ func (s *Service) presentRequests(ctx context.Context, reqs []*Request) (map[str
 				continue
 			}
 			out[req.ID] = false
+			observed[req.ID] = seasonProgress(req.Seasons, nil)
+			if match.Available {
+				observed[req.ID] = nil
+			}
 			if match.Available && match.ContentID != "" {
 				seasonRequests[match.ContentID] = append(seasonRequests[match.ContentID], req)
 			}
@@ -3036,6 +3048,7 @@ func (s *Service) presentRequests(ctx context.Context, reqs []*Request) (map[str
 	for series, group := range seasonRequests {
 		for _, req := range group {
 			progress := seasonProgress(req.Seasons, bySeries[series])
+			observed[req.ID] = progress
 			out[req.ID] = seasonsDelivered(progress, req.Status == StatusCompleted)
 		}
 	}

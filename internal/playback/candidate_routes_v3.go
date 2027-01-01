@@ -416,6 +416,9 @@ func (p *candidatePlannerV3) sizeTranscode(setup *transcodeSetupV3, registry *Tr
 		quality.Label, quality.Width, quality.Height, quality.Class = heightLabel(height), width, height, top.Height
 		quality.PreservesSource = false
 	}
+	if !in.CopyPolicy.boundFrame(&quality, source) {
+		return nil, refusalV3(terminalPlannerResultV3(TerminalNoAlternateVersionV3, "The playback policy cannot verify the output size.", false))
+	}
 	setup.h264, setup.hevc = h264BoundedQualityV3(in.Request, quality, source), quality
 	chosen := setup.h264
 	if in.Settings.AllowHEVCEncoding && registry.Available(TransformationVideoToHEVCV3) {

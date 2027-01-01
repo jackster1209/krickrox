@@ -770,6 +770,18 @@ func (h *PlaybackHandler) rehomeSourceFileV3(ctx context.Context, card playback.
 	if current == nil || current.FilePath != card.InputPath || current.MissingSince != nil {
 		return nil, fmt.Errorf("%w: the catalog no longer lists the recipe's file", nodesource.ErrSourceGone)
 	}
+	if h.PlanStoreV3 != nil && card.TargetCodecVideo == "copy" {
+		attempt, lookupErr := h.PlanStoreV3.GetAttempt(ctx, card.SessionID)
+		if lookupErr != nil && !errors.Is(lookupErr, playback.ErrSessionNotFound) {
+			return nil, lookupErr
+		}
+		if attempt != nil && attempt.PolicyDecision.Policy.PolicyCap() > 0 {
+			d := attempt.PolicyDecision
+			if !d.Policy.WithBudget(d.ViewerCapKbps, d.ServerCapKbps).AllowsDelivery(current, playback.PlannerResultV3{Plan: &attempt.CurrentPlan, PlayMethod: playback.PlayRemux, TranscodeAudio: playback.TranscodesAudio(card.TargetCodecAudio), TargetAudioChannels: card.TargetAudioChannels, TargetAudioBitrateKbps: card.TargetAudioBitrateKbps}) {
+				return nil, fmt.Errorf("%w: copy exceeds the playback budget", nodesource.ErrSourceGone)
+			}
+		}
+	}
 	return current, nil
 }
 

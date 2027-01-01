@@ -157,6 +157,7 @@ const AdminDownloads = lazyWithExtraMessages(() => import("@/pages/AdminDownload
 const AdminHomeRows = lazyWithExtraMessages(() => import("@/pages/AdminHomeRows"));
 const AdminRequestDiscover = lazyWithExtraMessages(() => import("@/pages/AdminRequestDiscover"));
 const AdminCollections = lazyWithExtraMessages(() => import("@/pages/AdminCollections"));
+const AdminPlaybackPolicies = lazyWithExtraMessages(() => import("@/pages/AdminPlaybackPolicies"));
 const AdminPlaybackHistory = lazyWithExtraMessages(() => import("@/pages/AdminPlaybackHistory"));
 const AdminInsights = lazyWithExtraMessages(() => import("@/pages/admin-insights/AdminInsights"));
 const AdminMarkerHistory = lazyWithExtraMessages(() => import("@/pages/AdminMarkerHistory"));
@@ -741,6 +742,7 @@ function AppRoutes() {
                   <Route path="issues" element={<AdminIssues />} />
                   <Route path="autoscan" element={<AdminAutoscan />} />
                   <Route path="autoscan/activity" element={<AdminAutoscanActivity />} />
+                  <Route path="playback/policies" element={<AdminPlaybackPolicies />} />
                   <Route path="history" element={<AdminPlaybackHistory />} />
                   <Route path="insights" element={<AdminInsights />} />
                   <Route path="marker-history" element={<AdminMarkerHistory />} />
