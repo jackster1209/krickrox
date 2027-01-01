@@ -10,6 +10,7 @@ import {
   useAdminUserSettings,
   useDeleteAdminUserDeviceSetting,
   useDeleteAllAdminUserDeviceSettingsForDevice,
+  useChooseAlwaysOnForAdminUser,
   useUpdateAdminUserDeviceSetting,
 } from "@/hooks/queries/admin/users";
 import { useProfilesWithPendingDeviceSettingDelete } from "@/hooks/queries/admin/adminSettingWrites";
@@ -38,6 +39,7 @@ import { cn } from "@/lib/utils";
 import { numberText, useT } from "@/i18n";
 import { formatDate } from "@/lib/datetime";
 import { joinList } from "@/lib/appLocale";
+import { formatAppVersion } from "@/lib/appVersion";
 import { useDateTimeFormat } from "@/hooks/useDateTimeFormat";
 import { SeparatedRow, SettingsScopeControl } from "./DeviceFilters";
 import type { DeviceAnomalyReason } from "./fleet";
@@ -65,6 +67,7 @@ export function DeviceDetailPanel({
   // values API, because the detail endpoint's `settings` array still reports
   // the legacy device-settings table that nothing writes to any more.
   const { data, isLoading } = useAdminDeviceDetail(userId, deviceId);
+  const appVersion = formatAppVersion(data?.client_version, data?.client_build);
   const { data: overrides } = useAdminDeviceOverrides(userId, deviceId);
   // Both hooks read the same cached list. Wait for it even when the initial
   // request is paused, so an inherited edit never starts from app defaults.
@@ -85,6 +88,7 @@ export function DeviceDetailPanel({
     return settingsReady && (!definition || manifestRevision >= definition.introducedIn);
   };
   const updateSetting = useUpdateAdminUserDeviceSetting();
+  const chooseAlwaysOn = useChooseAlwaysOnForAdminUser();
   const deleteSetting = useDeleteAdminUserDeviceSetting();
   const deleteProfileOverrides = useDeleteAllAdminUserDeviceSettingsForDevice();
   const pendingBrightnessResets = useProfilesWithPendingDeviceSettingDelete(
@@ -92,9 +96,17 @@ export function DeviceDetailPanel({
     deviceId,
     SETTING_KEYS.PLAYBACK_SUBTITLE_BRIGHTNESS,
   );
+  const pendingLanguageResets = useProfilesWithPendingDeviceSettingDelete(
+    userId,
+    deviceId,
+    SETTING_KEYS.PLAYBACK_SUBTITLE_LANGUAGE,
+  );
   const isEditPending = (setting: AdminDeviceSetting) =>
-    setting.key === SETTING_KEYS.PLAYBACK_SUBTITLE_BRIGHTNESS &&
-    pendingBrightnessResets.includes(setting.profile_id);
+    (setting.key === SETTING_KEYS.PLAYBACK_SUBTITLE_BRIGHTNESS &&
+      pendingBrightnessResets.includes(setting.profile_id)) ||
+    // Whether Always on needs a language is unknown until the reset is done.
+    (setting.key === SETTING_KEYS.PLAYBACK_SUBTITLE_MODE &&
+      pendingLanguageResets.includes(setting.profile_id));
   const settingTarget = (setting: AdminDeviceSetting) => ({
     userId,
     profileId: setting.profile_id,
@@ -364,6 +376,7 @@ export function DeviceDetailPanel({
             >
               <span className="text-foreground/80 font-mono">{data.device_id}</span>
               <span>{platformLabel(data.device_platform)}</span>
+              {appVersion ? <bdi className="tabular-nums">{appVersion}</bdi> : null}
               <Link
                 to={`/admin/users/${data.user_id}`}
                 className="text-foreground/85 hover:text-foreground inline-flex items-center gap-0.5 font-medium transition-colors"
@@ -503,7 +516,18 @@ export function DeviceDetailPanel({
                     updateSetting.mutate({ ...settingTarget(setting), value });
                   }
                 }}
-                updatePending={updateSetting.isPending}
+                onChooseAlwaysOn={(setting, language) =>
+                  chooseAlwaysOn.mutateAsync({
+                    userId: setting.user_id,
+                    identity: {
+                      scope: "profile_device",
+                      profileId: setting.profile_id,
+                      deviceId: setting.device_id,
+                    },
+                    language,
+                  })
+                }
+                updatePending={updateSetting.isPending || chooseAlwaysOn.isPending}
                 resetPending={deleteProfileOverrides.isPending}
                 isEditPending={isEditPending}
               />

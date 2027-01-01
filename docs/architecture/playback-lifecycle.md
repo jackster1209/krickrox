@@ -200,16 +200,19 @@ that shows playback moving forward:
 
 ### Node records
 
-Proxy nodes apply the media rules and keep two records per session in Redis for 36 minutes
-(`nodesessions.RecordDelivery`): media, and everything else, which is contact only. The
+Proxy nodes apply the media rules and note two records per session
+(`nodesessions.Tracker.RecordDelivery`): media, and everything else, which is
+contact only. They hold no Redis: the records travel in the proxy's report to
+the API ([proxy nodes](proxy-nodes.md#reports)), which writes them to Redis and
+keeps them for 36 minutes. The
 reaper reads them for every session without progress for a minute, and does not end one
 for lack of progress while that read fails. The local five minute slot limit still
-applies during a read failure. A node from before the split writes every
-delivery to the legacy record, which the server reads with its original 6 minute lifetime.
-A server may first check a play with no local copy after 31 minutes, so the new records
-outlast both the progress and paused contact limits. New nodes also write the
-legacy record for media so an older API can still see delivery during an upgrade.
-If only the node loses its Redis connection, the API cannot distinguish an
+applies during a read failure.
+A server may first check a play with no local copy after 31 minutes, so the records
+outlast both the progress and paused contact limits. The server also writes the
+legacy record for media, which it reads with its original 6 minute lifetime, so an
+older API can still see delivery during an upgrade.
+If a proxy's reports stop reaching the server, the API cannot distinguish an
 unreported delivery from a stall.
 
 ### One shared time per play
@@ -283,9 +286,6 @@ each page of unheld sessions in one query.
 - If an end cannot stop its attempt but still records the play as stopped, a copy still
   in contact elsewhere stays until that contact stops or the attempt expires. That
   predates these rules.
-- A Jellyfin candidate whose contact stopped is judged by `UpdatedAt` on the play row.
-  Reports and segments rarely write it, so after a play moves to another server, the old
-  server's copy can still retire it. That predates these rules.
 - A server from before these rules saves no progress time, so while servers of both
   versions run, a newer server can end a play only the older one is serving. An older
   server's sweep can also save contact as progress. That delays an idle play's end, but
@@ -307,7 +307,8 @@ exit) is not an end: it records its stretch and announces nothing.
 ## Sessions no server holds
 
 A purge of a live row is not an end: the client may continue on another server.
-`StartLifecycleSweep` runs every 15 seconds on each API server. It selects only rows it
+`StartLifecycleSweep` runs every 15 seconds on each API server while a live row exists
+([work queue polling](work-queue-polling.md)). It selects only rows it
 can act on now: live lifecycle rows no server has synced for 45 seconds, whose attempt
 was stopped, whose native or Jellyfin play has made no progress for 31 minutes (a
 native one only when its last accepted sample was not a pause), or
@@ -328,6 +329,19 @@ change, so no play can keep it from the others. For each one this server does no
 - A Jellyfin session ends through the shared compatibility expiry claim
   (`ClaimNativeSessionExpiry`), which re-checks under its lock the play's progress,
   after 31 minutes without any, or else the play row's activity. Media from a node counts.
+  For an idle copy, the claim checks shared progress over the idle window or one
+  minute, whichever is longer, to cover periodic saves during buffered playback.
+  A pause on another server gets the session manager’s default 30-minute grace.
+  After a resume the claim allows one minute for the next progress save.
+  A locked lifecycle row defers the claim. Without recent progress or a
+  state change, contact decides.
+  Servers holding the same upstream session keep their local copy when the claim
+  fails. The usual stream limits still apply. When a play moves to a different
+  upstream session, the old one can expire without retiring the new binding.
+  During a rolling upgrade, an older replica can still retire the play from
+  the grant timestamp alone, and its expiry hook can retire a play that moved
+  to another upstream session, because it hides the play by ID without
+  checking the binding.
 - An Audiobookshelf session ends after 24 hours without a holder.
 - An Audiobookshelf reported play ends 90 seconds after its last report. Closing its
   row is the claim, made only while no report has arrived since the cutoff, so a play
@@ -342,6 +356,63 @@ before reporting any progress is therefore ended by the sweep, as `expired`.
 An end the sweep makes records history from the row the session stored when it
 started, at the last position the attempt knows; a play whose media file left the
 catalog is recorded without the item and duration only the file gave.
+
+A native session that expires while idle, paused or stalled records its play in history.
+If it never reported progress, expiry leaves the resume point alone. Startup can
+read that position before another device finishes the item and save the attempt
+afterward. Attempt creation therefore cannot date the position.
+
+The attempt store stamps each accepted sample with `accepted_at` after locking
+the attempt. Replays return the original stamp. A replan does not change it, and
+a paused client that repeats its position keeps the earlier stamp.
+The stop receipt copies the stamp to `accepted_sample_at` so another server can
+finish an interrupted expiry. A sample from before stamping began
+can fill a missing position. It cannot replace an existing position because
+its order is unknown. Its session ID and the Unix epoch identify its own
+write if a later threshold change makes the play complete.
+
+Heartbeats and expiry recovery write the resume point and file hints together.
+Both stores compare the original acceptance time with the time of the saved
+position (`resume_at` in Postgres, `resume_at_ns` in SQLite). A later seek wins
+even if the earlier sample is retried or recovered last. A history reset can
+raise `updated_at` to keep the play visible without changing that comparison.
+Writers that replace progress without supplying an ordering time invalidate the
+old sample. Those rows use `updated_at` as a fallback. SQLite compares fractional
+dates when available and keeps an existing position on a whole second tie.
+The upgrade that added the ordering time set it to the upgrade time on rows
+whose `updated_at` was ahead of the clock. Otherwise such a row would refuse
+every new sample until the clock passed its date.
+
+A delayed heartbeat or expiry that reaches the watched threshold still marks
+the item watched. A start position alone never signals completion. An explicit
+stop counts from the last time its session played, which its receipt carries as
+`played_at` ([order between sessions](multipart-progress.md#order-between-sessions)).
+Resume clears and watched marks use the attempt database clock for
+ordering, including when SQLite stores the profile. SQLite reads that
+clock before reserving the writer. If another connection committed during
+the lookup or the wait for the writer, SQLite releases the writer and
+samples again. After five conflicts the operation returns an error without
+changing progress.
+
+If credits or settings changed since the heartbeat, a replay or expiry clears
+the position only when the session and sample time match. A later rewatch
+keeps its position, timestamp and file hints. The same ordering applies when
+an expired play marks the remaining episodes of a combined file watched.
+
+Offline updates still compare device event dates. Webhook writes also keep
+their original event dates. If the device clock
+runs ahead, the resume ordering time stops at the server write time, so
+a new native seek can take effect immediately. SQLite uses the attempt
+clock here too. The provider reuses a reading across store lookups for events that
+predate it.
+
+If the server cannot confirm that expiry committed,
+it leaves the write to a retry or the lifecycle sweep. Writing the local
+copy as a fresh stop could otherwise prevent recovery of a newer seek.
+If it cannot read the attempt at all, nothing was stopped, and it records
+the expiry from the local copy. A play without a lifecycle row has no other
+end, so this keeps its history. The local position is dated to the start of
+the play, so it never replaces anything saved since.
 
 **Guarantee.** Every session announced by `session.started` (native or Jellyfin) gets
 an admin history row with an `end_reason` and `lifecycle_seq` within its idle grace
@@ -413,7 +484,8 @@ before the attempt expires, and the existing expiry then ends the session.
 - **Stale copies.** Another server claims a session only once no server has
   synced it for 45 seconds, so a holder whose sync stalled can still hold a
   paused copy. Each sweep, a server reads the attempts of the native sessions
-  it holds in one query and, for each one stopped under `pausedTimeoutStopID`,
+  it holds in one query and, for each one stopped under `pausedTimeoutStopID`
+  or `leftBehindStopID` (below),
   first finishes the end from its copy when nobody has
   (`finishInterruptedNativeEnd`, so the writers run only under the
   finalization lease), then drops the copy and its live row. This runs even
@@ -431,6 +503,48 @@ before the attempt expires, and the existing expiry then ends the session.
   `410 playback_session_ended`. No socket frame announces the end.
   [Protocol v3 §6.3](playback-protocol-v3.md) is the client contract.
 
+## Sessions a device left behind
+
+A player that dies while paused, such as an app the system closed in the
+background, sends no stop. Its session would stay listed beside the one the
+device plays next for the rest of the 30-minute paused grace. The lifecycle
+sweep (`playback_left_behind.go`) ends it when `playback.LeftBehindSQL` holds:
+
+- its last accepted sample and its lifecycle row are paused, and no report,
+  replan, confirmed pause or saved media progress is newer than
+  `PausedStreamSlotGrace` (2 minutes);
+- the same account and declared device started another native session after its
+  last report, replan or confirmed pause, by the database's clock. That session may have ended since. A
+  session that named no device is never matched. Both must name the same client
+  (`X-Silo-Client`): an iPad set up from an iPhone's backup can carry its device
+  ID, and the name tells them apart. Two iPhones, or two iPads, that share an ID
+  this way still count as one device;
+- the device runs one player at a time: the iOS, tvOS, Android, Android TV and
+  Roku apps, by declared platform. A browser's tabs share one device, and a tab
+  the browser froze is silent while its viewer may still return to it, so web
+  sessions keep the paused grace. So do the Mac app's.
+
+The sweep also leaves a session whose media this server or a node sent within
+the two minutes: an AirPlay TV can fetch it while the phone that started it is
+silent. When the node records can't be read, it ends nothing. Media that
+restarts between that check and the claim can lose to the end, as it can to the
+no-progress end above. So can media that restarts on another API server, until
+that server's next save (within about 15 seconds) or the player's next report.
+
+The rule runs in the sweep and not at the start because a viewer can reopen the
+app and play within the two minutes. It does not read the paused timeout's
+setting, but it has that timeout's exemptions and ownership rule, and it ends
+sessions the same way. Candidates come in pages of 100 by session id, each sweep
+taking the next page.
+
+`ExpireLeftBehindAttempt` locks the attempt row, then the lifecycle row, and
+checks the rule again before stopping the attempt, so a report or saved
+progress that lands first keeps the session. A session whose rows are busy waits
+for a later sweep. The stop id (`leftBehindStopID`)
+has other servers drop stale copies, as for the paused timeout. A player that
+was only suspended gets the same `404` as after the paused grace and starts
+over.
+
 ## Listing
 
 The native session list (`ReadAdminPlaybackSessions`) joins the lifecycle row: `is_paused`
@@ -443,4 +557,3 @@ and `sessions.replaced` frames carry no rows; monitors re-read this list, as
 
 `worker.SessionSyncRowJSON` renders a session exactly as a sync stores its row, so a
 start event and the start row read through `jsonb_populate_record` match the live list.
-`TestSessionSyncRowJSONMatchesTheSyncedRowDB` pins that.

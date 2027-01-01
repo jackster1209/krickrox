@@ -97,7 +97,7 @@ func classGate(deps Dependencies) func(huma.Context, func(huma.Context)) {
 	}
 }
 
-// gateChain is the ordered gate list for a class. The order is the v1
+// buildGateChain is the ordered gate list for a class. The order is the v1
 // router's authenticated group (internal/api/router.go): auth, then the
 // origin gate (what a session another app's key opened may do, from the
 // operation's OriginDecisions; it has no v1 counterpart), then the demo
@@ -112,10 +112,6 @@ func classGate(deps Dependencies) func(huma.Context, func(huma.Context)) {
 // request without X-Profile-Id on a household with a limited profile is
 // refused before any permission gate or handler sees it. The second result
 // names the first gate the wiring lacks.
-func gateChain(deps Dependencies, class Class, permission string, origins OriginDecisions, libraryScoped, demoRestricted, profileOptional, household bool, bucket string) ([]func(http.Handler) http.Handler, string) {
-	return buildGateChain(deps, class, permission, origins, libraryScoped, demoRestricted, profileOptional, household, bucket, false)
-}
-
 func buildGateChain(deps Dependencies, class Class, permission string, origins OriginDecisions, libraryScoped, demoRestricted, profileOptional, household bool, bucket string, mediaDelivery bool) ([]func(http.Handler) http.Handler, string) {
 	if class == ClassPublic {
 		// A public operation with a named budget runs the per-endpoint
@@ -227,6 +223,11 @@ func runChain(ctx huma.Context, next func(huma.Context), chain []func(http.Handl
 	}
 }
 
+// demoAllowedKey memoizes demoGate's passing per-request decision on the
+// request context so downstream checks (such as remoteViewer's demoAllows) do
+// not re-read demo.enabled within the same HTTP request.
+type demoAllowedKey struct{}
+
 // demoGate is the v2 demo-mode rule: with demo.enabled set, a non-admin may
 // not run an operation declared DemoRestricted. Read-only methods always
 // pass, as in v1. A nil settings reader means demo mode cannot be on. A
@@ -241,7 +242,8 @@ func demoGate(settings apimw.DemoSettingsReader) func(http.Handler) http.Handler
 			}
 			restricted, err := demoRestricted(r.Context(), settings)
 			if err == nil && !restricted {
-				next.ServeHTTP(w, r)
+				ctx := context.WithValue(r.Context(), demoAllowedKey{}, true)
+				next.ServeHTTP(w, r.WithContext(ctx))
 				return
 			}
 			w.Header().Set("Content-Type", mediaTypeJSON)
@@ -282,6 +284,9 @@ func demoMode(ctx context.Context, settings apimw.DemoSettingsReader) (bool, err
 // with the restricted value.
 func demoRestricted(ctx context.Context, settings apimw.DemoSettingsReader) (bool, error) {
 	if claims := claimsFrom(ctx); claims != nil && claims.Role == models.RoleAdmin {
+		return false, nil
+	}
+	if ctx.Value(demoAllowedKey{}) != nil {
 		return false, nil
 	}
 	demo, err := demoMode(ctx, settings)
@@ -338,7 +343,7 @@ func (d *denialWriter) Write(p []byte) (int, error) {
 // with the same meaning. It switches on the body's machine-readable `error`
 // code, and on the reason the gate recorded where one code covers denials v2
 // must tell apart (internal/api/middleware, Reason* constants, pinned by
-// TestDenialCodesAreStable there). A human message is never parsed.
+// TestGateDenialCodesThroughMiddleware). A human message is never parsed.
 // Retry-After is carried over on 429 and 503; the legacy X-RateLimit-* fields
 // are not part of v2 and are dropped.
 func (d *denialWriter) problem() *Problem {
@@ -457,6 +462,12 @@ func defaultHeaders(ctx huma.Context, next func(huma.Context)) {
 	next(ctx)
 }
 
+// succeedsWithGzip reports whether gzip is op's only success representation.
+func succeedsWithGzip(op *huma.Operation) bool {
+	response := op.Responses["200"]
+	return response != nil && len(response.Content) == 1 && response.Content[mediaTypeCatalogGzip] != nil
+}
+
 // normalizeAccept implements the contract's negotiation rule in front of
 // Huma's exact-match negotiation: a missing Accept, `*/*`, `application/*` or
 // an explicit application/json select JSON. An operation declaring gzip as its
@@ -468,7 +479,7 @@ func normalizeAccept(ctx huma.Context, next func(huma.Context)) {
 	representation := mediaTypeJSON
 	// A declared gzip success is written directly by the export callback.
 	// Errors still use Problem JSON; every other operation keeps JSON negotiation.
-	if response := ctx.Operation().Responses["200"]; response != nil && len(response.Content) == 1 && response.Content[mediaTypeCatalogGzip] != nil {
+	if succeedsWithGzip(ctx.Operation()) {
 		representation = mediaTypeCatalogGzip
 	}
 	if accept != "" && !acceptsRepresentation(accept, representation) {

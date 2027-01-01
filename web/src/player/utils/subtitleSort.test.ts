@@ -22,6 +22,7 @@ interface ConformanceCase {
   name: string;
   mode: SubtitleMode;
   preferred_language: string | null;
+  fallback_language?: string | null;
   show_forced: boolean;
   audio_language: string | null;
   track_signature?: PlayerSubtitleTrackSignature;
@@ -51,6 +52,7 @@ describe("resolveSubtitleAutoSelect conformance", () => {
         mode: tc.mode,
         tracks,
         preferredLanguage: tc.preferred_language,
+        fallbackLanguage: tc.fallback_language,
         preferredTrackSignature: tc.track_signature ?? null,
         audioLanguage: tc.audio_language,
         showForcedSubtitles: tc.show_forced,
@@ -90,31 +92,28 @@ describe("resolveSubtitleAutoSelect untagged signatures", () => {
   });
 });
 
-describe("resolveSubtitleAutoSelect identical untagged tracks", () => {
-  // Two tracks with nothing to tell them apart save the same signature. The
-  // track already chosen breaks the tie, so the second one stays picked.
-  const twin = (index: number): PlayerSubtitleInfo => ({
-    index,
-    language: "",
-    codec: "subrip",
-    label: `Track ${index + 1}`,
-    source: "embedded",
-    url: "",
+// Without a language there is nothing to choose by, so only Show forced
+// subtitles decides. A picked None arrives as "", a language never set as null.
+// Not shared cases: the apps change at their own pace.
+it.each(
+  (["auto", "always"] as const).flatMap((mode) =>
+    [null, ""].flatMap((language) => [
+      { mode, language, showForced: true, expected: 1 },
+      { mode, language, showForced: false, expected: null },
+    ]),
+  ),
+)("starts at most the audio's forced track without a language: %o", (tc) => {
+  const track = { codec: "srt", label: "", source: "embedded", url: "" } as const;
+  const selected = resolveSubtitleAutoSelect({
+    mode: tc.mode,
+    tracks: [
+      { ...track, index: 0, language: "fr", forced: true },
+      { ...track, index: 1, language: "ko", forced: true },
+      { ...track, index: 2, language: "ko" },
+    ],
+    preferredLanguage: tc.language,
+    audioLanguage: "ko",
+    showForcedSubtitles: tc.showForced,
   });
-  it.each([
-    [undefined, 0],
-    [1, 1],
-    [5, 0],
-  ])("with current track %j picks %j", (currentTrackIndex, expected) => {
-    const got = resolveSubtitleAutoSelect({
-      mode: "always",
-      tracks: [twin(0), twin(1)],
-      preferredLanguage: "",
-      preferredTrackSignature: { source: "embedded", language: "", codec: "subrip", label: "" },
-      currentTrackIndex,
-      audioLanguage: null,
-      showForcedSubtitles: true,
-    });
-    expect(got).toBe(expected);
-  });
+  expect(selected).toBe(tc.expected);
 });

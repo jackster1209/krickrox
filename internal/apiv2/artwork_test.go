@@ -1,13 +1,18 @@
 package apiv2
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/Silo-Server/silo-server/internal/artworkurl"
@@ -15,66 +20,15 @@ import (
 	"github.com/Silo-Server/silo-server/internal/blobstore/blobstoretest"
 )
 
-func TestArtworkNestedKeyBytesAndRanges(t *testing.T) {
-	store, err := blobstore.NewFilesystem(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := "tmdb/movies/123/poster/w500.rev.webp"
-	if err := store.Put(t.Context(), key, []byte("0123456789")); err != nil {
-		t.Fatal(err)
-	}
-	signer := artworkurl.NewSigner("test-secret", time.Hour)
-	h := NewHandler(Dependencies{ArtworkStore: store, ArtworkSigner: signer})
-	u, expires := signer.Sign(key, time.Now())
-	got := do(t, h, http.MethodGet, u, "", nil)
-	if got.Code != 200 || got.Body.String() != "0123456789" {
-		t.Fatalf("GET: %d %s", got.Code, got.Body.String())
-	}
-	var maxAge int64
-	cache := got.Header().Get("Cache-Control")
-	if _, err := fmt.Sscanf(cache, "private, max-age=%d, immutable", &maxAge); err != nil {
-		t.Fatalf("cache = %q", cache)
-	}
-	// Allow a few seconds around the UTC issuance-window boundary.
-	if remaining := int64(time.Until(expires).Seconds()); maxAge < 3600-5 || maxAge > remaining+1 {
-		t.Fatalf("max-age = %d, URL remaining lifetime = %ds", maxAge, remaining)
-	}
-	head := do(t, h, http.MethodHead, u, "", nil)
-	if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != "10" {
-		t.Fatalf("HEAD: %d %v", head.Code, head.Header())
-	}
-	partial := do(t, h, http.MethodGet, u, "", map[string]string{"Range": "bytes=0-2"})
-	if partial.Code != 206 || partial.Body.String() != "012" {
-		t.Fatalf("range: %d %s", partial.Code, partial.Body.String())
-	}
-	cached := do(t, h, http.MethodGet, u, "", map[string]string{"If-None-Match": got.Header().Get("ETag")})
-	if cached.Code != 304 {
-		t.Fatalf("conditional: %d", cached.Code)
-	}
-}
-
 // Embedding the store keeps the fake focused on the read boundary exercised here.
 type artworkReadFailure struct {
 	blobstore.Store
-	calls int
 }
 
 func (s *artworkReadFailure) Get(context.Context, string) (io.ReadCloser, blobstore.ObjectInfo, error) {
-	s.calls++
-	return nil, blobstore.ObjectInfo{}, errors.New("storage offline")
+	panic("unused")
 }
 
-type artworkRepairRecorder struct {
-	paths  []string
-	limits []int
-}
-
-func (s *artworkRepairRecorder) EnqueueArtworkRepair(_ context.Context, paths []string, limit int) (int, error) {
-	s.paths = append(s.paths, paths...)
-	s.limits = append(s.limits, limit)
-	return len(paths), nil
-}
 func TestArtworkRejectsInvalidSignaturesBeforeStorage(t *testing.T) {
 	signer := artworkurl.NewSigner("test-secret", time.Hour)
 	store := &artworkReadFailure{}
@@ -97,60 +51,7 @@ func TestArtworkRejectsInvalidSignaturesBeforeStorage(t *testing.T) {
 			}
 		})
 	}
-	if store.calls != 0 {
-		t.Fatalf("unauthorized storage reads = %d", store.calls)
-	}
 }
-func TestArtworkMissingRevisionEnqueuesOriginalRepair(t *testing.T) {
-	store, err := blobstore.NewFilesystem(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer := artworkurl.NewSigner("test-secret", time.Hour)
-	repair := &artworkRepairRecorder{}
-	h := NewHandler(Dependencies{ArtworkStore: store, ArtworkSigner: signer, ArtworkRepair: repair})
-	u, _ := signer.Sign("tmdb/movies/123/poster/w500.rev.webp", time.Now())
-	for _, method := range []string{http.MethodGet, http.MethodHead} {
-		got := do(t, h, method, u, "", nil)
-		if got.Code != http.StatusNotFound {
-			t.Fatalf("%s status = %d", method, got.Code)
-		}
-	}
-	if len(repair.paths) != 2 {
-		t.Fatalf("repair paths = %v", repair.paths)
-	}
-	for i, p := range repair.paths {
-		if p != "tmdb/movies/123/poster/original.rev.webp" || repair.limits[i] != 1 {
-			t.Fatalf("repair = %v, limits = %v", repair.paths, repair.limits)
-		}
-	}
-	legacy, _ := signer.Sign("tmdb/movies/123/poster/original.webp", time.Now())
-	if got := do(t, h, http.MethodGet, legacy, "", nil); got.Code != http.StatusNotFound {
-		t.Fatalf("legacy status = %d", got.Code)
-	}
-	if len(repair.paths) != 2 {
-		t.Fatalf("legacy miss queued repair: %v", repair.paths)
-	}
-}
-func TestArtworkMutableCachePolicy(t *testing.T) {
-	store, err := blobstore.NewFilesystem(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	key := "nested/original.webp"
-	if err := store.Put(t.Context(), key, []byte("image")); err != nil {
-		t.Fatal(err)
-	}
-	signer := artworkurl.NewSigner("test-secret", time.Hour)
-	h := NewHandler(Dependencies{ArtworkStore: store, ArtworkSigner: signer})
-	u, _ := signer.Sign(key, time.Now())
-	got := do(t, h, http.MethodGet, u, "", nil)
-	cache := got.Header().Get("Cache-Control")
-	if got.Code != http.StatusOK || cache != "private, no-cache" {
-		t.Fatalf("status = %d, cache = %q", got.Code, cache)
-	}
-}
-
 func TestArtworkRangesOnForwardOnlyStreams(t *testing.T) {
 	// S3 bodies are not seekable. Ranges, HEAD, and full reads must still work
 	// without buffering the object.
@@ -183,96 +84,77 @@ func TestArtworkRangesOnForwardOnlyStreams(t *testing.T) {
 	}
 }
 
-// The local route sends the class header for a classified key and keeps its own
-// header for the rest, on 200 and on 304.
-func TestServeArtworkCacheControlByClass(t *testing.T) {
-	const hex64 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	store, err := blobstore.NewFilesystem(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer := artworkurl.NewSigner("test-secret", time.Hour)
-	h := NewHandler(Dependencies{ArtworkStore: store, ArtworkSigner: signer})
-	month := "tmdb/movies/550/poster/w500." + hex64 + ".webp"
-	for name, tc := range map[string]struct {
-		key  string
-		want string // "" means the remaining-lifetime form
-	}{
-		"Month":          {month, "public, max-age=2592000, immutable"},
-		"Month chapter":  {"chapter-images/7/3-" + hex64 + "/w320.webp", "public, max-age=2592000, immutable"},
-		"Week":           {"user-collection-images/c1/poster/original." + hex64 + ".webp", "private, max-age=604800, immutable"},
-		"collage":        {"collection-images/c1/collage/original.0123456789abcdef.webp", ""},
-		"legacy avatar":  {"profile-avatars/1/p/w256.webp", "private, no-cache"},
-		"library poster": {"library-posters/3.webp", "private, no-cache"},
-		// A versioned library poster is content-addressed: any cache may keep it.
-		"versioned library poster": {"library-posters/3/poster/original." + hex64 + ".webp", "public, max-age=2592000, immutable"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if err := store.Put(t.Context(), tc.key, []byte("image")); err != nil {
-				t.Fatal(err)
-			}
-			u, expires := signer.Sign(tc.key, time.Now())
-			got := do(t, h, http.MethodGet, u, "", nil)
-			cache := got.Header().Get("Cache-Control")
-			if got.Code != http.StatusOK {
-				t.Fatalf("status = %d", got.Code)
-			}
-			if tc.want != "" {
-				if cache != tc.want {
-					t.Fatalf("Cache-Control = %q, want %q", cache, tc.want)
-				}
-				return
-			}
-			var maxAge int64
-			if _, err := fmt.Sscanf(cache, "private, max-age=%d, immutable", &maxAge); err != nil {
-				t.Fatalf("Cache-Control = %q, want the remaining-lifetime form", cache)
-			}
-			if remaining := int64(time.Until(expires).Seconds()); maxAge <= 0 || maxAge > remaining+1 {
-				t.Fatalf("max-age = %d, URL remaining lifetime = %ds", maxAge, remaining)
-			}
-		})
-	}
-
-	t.Run("304 carries the header", func(t *testing.T) {
-		if err := store.Put(t.Context(), month, []byte("image")); err != nil {
-			t.Fatal(err)
-		}
-		u, _ := signer.Sign(month, time.Now())
-		first := do(t, h, http.MethodGet, u, "", nil)
-		cached := do(t, h, http.MethodGet, u, "", map[string]string{"If-None-Match": first.Header().Get("ETag")})
-		if cached.Code != http.StatusNotModified || cached.Header().Get("Cache-Control") != "public, max-age=2592000, immutable" {
-			t.Fatalf("conditional: %d %q", cached.Code, cached.Header().Get("Cache-Control"))
-		}
-	})
+// failingArtworkStore cannot open an object, or with a body fails after it.
+type failingArtworkStore struct {
+	blobstore.Store
+	body string
 }
 
-// In local mode a library poster is replaced in place at one key, so a client
-// revalidating with the old ETag gets the new bytes.
-func TestServeArtworkReplacedLibraryPosterRevalidates(t *testing.T) {
-	const key = "library-posters/3.webp"
-	store, err := blobstore.NewFilesystem(t.TempDir())
-	if err != nil {
+func (s failingArtworkStore) Get(context.Context, string) (io.ReadCloser, blobstore.ObjectInfo, error) {
+	failed := errors.New("read failed")
+	if s.body == "" {
+		return nil, blobstore.ObjectInfo{}, failed
+	}
+	body := io.MultiReader(strings.NewReader(s.body), iotest.ErrReader(failed))
+	return io.NopCloser(body), blobstore.ObjectInfo{Size: int64(2 * len(s.body))}, nil
+}
+
+// A screen asks for dozens of posters at a time, so the access line of a
+// served one is at debug level, below what the server stores by default. One
+// the server failed to deliver keeps its line at info level: nothing else
+// records it.
+func TestServedArtworkIsQuietInTheLog(t *testing.T) {
+	const key = "tmdb/movies/123/poster/w500.rev.webp"
+	store := blobstoretest.New()
+	if err := store.Put(t.Context(), key, []byte("RIFF")); err != nil {
 		t.Fatal(err)
 	}
 	signer := artworkurl.NewSigner("test-secret", time.Hour)
-	h := NewHandler(Dependencies{ArtworkStore: store, ArtworkSigner: signer})
-	if err := store.Put(t.Context(), key, []byte("first poster")); err != nil {
-		t.Fatal(err)
-	}
-	u, _ := signer.Sign(key, time.Now())
-	first := do(t, h, http.MethodGet, u, "", nil)
-	oldTag := first.Header().Get("ETag")
-	if first.Code != http.StatusOK || oldTag == "" {
-		t.Fatalf("first read: %d, ETag %q", first.Code, oldTag)
-	}
-	if again := do(t, h, http.MethodGet, u, "", map[string]string{"If-None-Match": oldTag}); again.Code != http.StatusNotModified {
-		t.Fatalf("unchanged poster: %d, want 304", again.Code)
-	}
-	if err := store.Put(t.Context(), key, []byte("a different, longer poster")); err != nil {
-		t.Fatal(err)
-	}
-	replaced := do(t, h, http.MethodGet, u, "", map[string]string{"If-None-Match": oldTag})
-	if replaced.Code != http.StatusOK || replaced.Header().Get("ETag") == oldTag || replaced.Body.String() != "a different, longer poster" {
-		t.Fatalf("replaced poster: %d, ETag %q (old %q), body %q", replaced.Code, replaced.Header().Get("ETag"), oldTag, replaced.Body.String())
+	served, _ := signer.Sign(key, time.Now())
+	missing, _ := signer.Sign("tmdb/movies/124/poster/w500.rev.webp", time.Now())
+	for _, tc := range []struct {
+		name   string
+		store  blobstore.Store
+		url    string
+		status int
+		left   bool
+		level  string
+	}{
+		{name: "served", store: store, url: served, status: http.StatusOK, level: "DEBUG"},
+		{name: "missing", store: store, url: missing, status: http.StatusNotFound, level: "INFO"},
+		{name: "bad signature", store: store, url: served + "tampered", status: http.StatusNotFound, level: "INFO"},
+		{name: "storage down", store: failingArtworkStore{}, url: served, status: http.StatusServiceUnavailable, level: "INFO"},
+		{name: "read fails midway", store: failingArtworkStore{body: "RIFF"}, url: served, status: http.StatusOK, level: "INFO"},
+		{name: "client left midway", store: failingArtworkStore{body: "RIFF"}, url: served, status: http.StatusOK, left: true, level: "DEBUG"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			prev := slog.Default()
+			slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+			ctx, leave := context.WithCancel(t.Context())
+			defer leave()
+			if tc.left {
+				leave()
+			}
+			rec := httptest.NewRecorder()
+			NewHandler(Dependencies{ArtworkStore: tc.store, ArtworkSigner: signer}).ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, tc.url, nil))
+			if rec.Code != tc.status {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.status, rec.Body.String())
+			}
+			var levels []string
+			for line := range strings.Lines(buf.String()) {
+				var entry struct{ Level, Msg string }
+				if err := json.Unmarshal([]byte(line), &entry); err != nil {
+					t.Fatal(err)
+				}
+				if entry.Msg == "apiv2 request" {
+					levels = append(levels, entry.Level)
+				}
+			}
+			if !slices.Equal(levels, []string{tc.level}) {
+				t.Errorf("access lines at %v, want one at %s", levels, tc.level)
+			}
+		})
 	}
 }

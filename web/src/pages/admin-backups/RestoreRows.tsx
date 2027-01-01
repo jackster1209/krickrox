@@ -6,6 +6,7 @@ import type {
   RestoreSectionId,
   RestoreSetting,
 } from "@/api/v2/adminBackupRestore";
+import { BreakableKey } from "@/components/BreakableKey";
 import { PathList } from "@/components/PathList";
 import { PathText } from "@/components/PathText";
 import { RestartBadge } from "@/components/settings/RestartBadge";
@@ -29,8 +30,9 @@ import { cn } from "@/lib/utils";
 import { SettingFieldStatus } from "@/pages/admin-settings/SettingField";
 
 import { RowDisclosure } from "./Disclosure";
+import { itemExplanation } from "./restoreExplanation";
 import { itemState, type ItemState } from "./restoreGroups";
-import { REASON_SENTENCES, displayLabel, nameDir, toggleKeys } from "./restoreModel";
+import { displayLabel, nameDir, toggleKeys } from "./restoreModel";
 
 /** Toggles item keys; stable for the page's life so memoized rows don't re-render. */
 export type ToggleKeys = (keys: string[], checked: boolean) => void;
@@ -109,27 +111,6 @@ function settingValues(t: Translate, setting: RestoreSetting): { now: string; ba
     return { now: set, backup: t("web.admin.backups.restore.setting.differentEncrypted") };
   }
   return { now: current, backup };
-}
-
-/**
- * A setting key or dotted name that may break after its dots and underscores,
- * so a narrow column wraps "playback.watched_threshold" or "silo.tmdb 1.2.3"
- * between words, not inside one. A dot before a digit, another dot or a space
- * stays, keeping a version number and an ellipsis whole, and so does a dot or
- * underscore before "*", so a prefix like "s3.*" keeps its "*".
- */
-export function BreakableKey({ value }: { value: string }) {
-  const parts = value.replace(/(_(?!\*)|\.(?=[^\d.\s*]))/g, "$1\u0000").split("\u0000");
-  return (
-    <>
-      {parts.map((part, position) => (
-        <Fragment key={position}>
-          {part}
-          {position < parts.length - 1 ? <wbr /> : null}
-        </Fragment>
-      ))}
-    </>
-  );
 }
 
 const PATH_SEPARATOR = ", ";
@@ -323,7 +304,7 @@ function hasItemDetails(item: RestoreItem): boolean {
 
 /** What a row's chevron opens; null when there is nothing more to say. */
 function itemDetails(t: Translate, item: RestoreItem): ReactNode {
-  const why = item.message || (item.reason ? t(REASON_SENTENCES[item.reason]) : undefined);
+  const why = itemExplanation(item);
   const changes: readonly RestoreChange[] =
     item.home_section?.changes ?? item.collection?.changes ?? [];
   const settings = (item.settings ?? []).some((setting) => setting.status !== "on_this_server");
@@ -332,11 +313,13 @@ function itemDetails(t: Translate, item: RestoreItem): ReactNode {
   // A status gets a block of its own: SettingFieldStatus is inline, so two in a
   // row would share a line.
   const parts = [
-    why ? (
-      <div key="why">
-        <SettingFieldStatus tone={item.selectable ? "muted" : "warn"}>{why}</SettingFieldStatus>
+    ...why.map((sentence, position) => (
+      <div key={`why-${position}`}>
+        <SettingFieldStatus tone={item.selectable ? "muted" : "warn"}>
+          {sentence}
+        </SettingFieldStatus>
       </div>
-    ) : null,
+    )),
     paths.length > 0 ? (
       <PathList
         key="paths"

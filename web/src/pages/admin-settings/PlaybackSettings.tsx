@@ -29,6 +29,7 @@ import { PathText } from "@/components/PathText";
 import { useT } from "@/i18n";
 import { FieldGroup } from "./FieldGroup";
 import { MarkerSettingsGroup } from "./MarkerSettingsGroup";
+import { MinResumeField } from "./MinResumeField";
 import { NewProfileSubtitles } from "./NewProfileSubtitles";
 import { PausedPlaybackGroup } from "./PausedPlaybackGroup";
 import { TrickplayNodeCapacityField } from "./TrickplayNodeCapacityField";
@@ -65,7 +66,8 @@ import {
 
 export default function PlaybackSettings() {
   const t = useT();
-  const supportsTrickplay = useLibraryCapabilities().data?.trickplay === true;
+  const libraryCapabilities = useLibraryCapabilities();
+  const supportsTrickplay = libraryCapabilities.data?.trickplay === true;
   const keys = useMemo(
     () =>
       supportsTrickplay
@@ -241,7 +243,7 @@ export default function PlaybackSettings() {
   if (form.isLoading) return <div>{t("web.admin.settings.playback.loading")}</div>;
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex h-full flex-col" aria-busy={libraryCapabilities.isPending}>
       <SettingsPageHeader title={t("web.admin.settings.playback.title")} />
 
       <div className="flex-1 space-y-5">
@@ -258,15 +260,7 @@ export default function PlaybackSettings() {
             onChange={(v) => form.setValue("playback.watched_threshold", v)}
             restartRequired={restartKeys.has("playback.watched_threshold")}
           />
-          <SettingField
-            label={t("web.admin.settings.playback.watch.minResume")}
-            type="number"
-            unit={t("web.admin.common.units.percent")}
-            description={t("web.admin.settings.playback.watch.minResumeDescription")}
-            value={form.getValue("playback.min_resume_threshold")}
-            onChange={(v) => form.setValue("playback.min_resume_threshold", v)}
-            restartRequired={restartKeys.has("playback.min_resume_threshold")}
-          />
+          <MinResumeField form={form} />
         </FieldGroup>
 
         <NewProfileSubtitles form={form} />
