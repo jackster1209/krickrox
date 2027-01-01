@@ -1,6 +1,6 @@
-From ee15bf4bf1a2a040abf51a6bd83f2225dc1e4afb Mon Sep 17 00:00:00 2001
+From 8d82e458e174217ebbbb88725340a87858ec7205 Mon Sep 17 00:00:00 2001
 From: KrickRox build <build@krickrox.invalid>
-Date: Fri, 1 Jan 2027 08:11:47 +0000
+Date: Fri, 1 Jan 2027 08:33:58 +0000
 Subject: [PATCH] feat(playback): add opt-in playback policy objects and pinned
  video constraints
 
@@ -6391,7 +6391,7 @@ index 0607ff404ce7d373c00383b4cd06351b55a8a1e2..3b88c19ba3fab1f7c816ebfc0d43daec
              <strong>
                {d.video_copied
 diff --git a/web/src/lib/adminNavigation.ts b/web/src/lib/adminNavigation.ts
-index ff524f44ef79510356de4ab4e44d46802baefff9..37a78961d5b78a0789cc0ebd9c61cc972014c0fa 100644
+index ff524f44ef79510356de4ab4e44d46802baefff9..8fa78a7e2b2574951bafcab6ffc483241a0eea69 100644
 --- a/web/src/lib/adminNavigation.ts
 +++ b/web/src/lib/adminNavigation.ts
 @@ -303,6 +303,13 @@ const PAGES = {
@@ -6402,7 +6402,7 @@ index ff524f44ef79510356de4ab4e44d46802baefff9..37a78961d5b78a0789cc0ebd9c61cc97
 +    labelKey: "web.admin.playbackEngine.title",
 +    descriptionKey: "web.admin.playbackEngine.intro",
 +    keywords: ["policy", "engine", "receiver", "bandwidth", "HEVC", "VC-1"],
-+    icon: ListVideo,
++    icon: PlayCircle,
 +    href: "/admin/playback/policies",
 +  },
    playbackHistory: {
