@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { useSettingsForm } from "@/hooks/useSettingsForm";
 import { useT } from "@/i18n";
+import { PRODUCT_NAME } from "@/lib/documentTitle";
 
 import { Choice } from "./Choice";
 import {
@@ -120,7 +121,8 @@ export function ChoicesScreen({
   }
 
   const on = [address !== "", localAddress !== "", jellyfin, push].filter(Boolean).length;
-  const name = form.getValue(NAME_KEY).trim() || DEFAULT_NAME;
+  const serverName = form.getValue(NAME_KEY).trim() || DEFAULT_NAME;
+  const name = serverName === DEFAULT_NAME ? PRODUCT_NAME : serverName;
 
   return (
     <SetupPage step="choices" words={form.isPending ? [] : [name]} progress={on / 4}>
