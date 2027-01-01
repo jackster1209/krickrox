@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 PREFIX = "web.admin.playbackPolicy."
+ENGINE = "web.admin.playbackEngine."
 UPCOMING = "web.admin.upcomingRequests."
 TAGS = ("en", "en-XA", "ar-XB")
 
@@ -54,12 +55,14 @@ def read_target(path):
     return path.read_text(encoding="utf-8")
 
 
-def apply_overlay(root, upcoming=False):
+def apply_overlay(root, upcoming=False, engine=False):
     updates = {}
     catalog = root / "krickrox/catalog"
     append_catalog(root, catalog, PREFIX, updates)
     if upcoming:
         append_catalog(root, catalog / "upcoming", UPCOMING, updates)
+    if engine:
+        append_catalog(root, catalog / "engine", ENGINE, updates)
     for path, text in updates.items():
         path.write_text(text, encoding="utf-8")
 
@@ -110,11 +113,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--extract", type=Path, help="Combined generator output web/src/locales")
     parser.add_argument("--upcoming", action="store_true", help="Include request release messages")
+    parser.add_argument("--engine", action="store_true", help="Include playback engine messages")
     args = parser.parse_args()
     if args.extract:
-        if args.upcoming:
+        if args.engine and args.upcoming:
+            parser.error("Extract only one catalog at a time")
+        if args.engine:
+            extract(Path("krickrox/catalog/engine"), args.extract, ENGINE)
+        elif args.upcoming:
             extract(Path("krickrox/catalog/upcoming"), args.extract, UPCOMING)
         else:
             extract(Path("krickrox/catalog"), args.extract)
     else:
-        apply_overlay(Path.cwd(), args.upcoming)
+        apply_overlay(Path.cwd(), args.upcoming, args.engine)

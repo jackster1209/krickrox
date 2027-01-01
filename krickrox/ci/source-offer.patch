@@ -74,10 +74,10 @@ index 000000000..3340f8064
 +This does not require any change to official clients or their APIs.
 diff --git a/krickrox/release/build-amd64.sh b/krickrox/release/build-amd64.sh
 new file mode 100644
-index 000000000..8688cecb8
+index 000000000..3b7dd45f6
 --- /dev/null
 +++ b/krickrox/release/build-amd64.sh
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,29 @@
 +#!/bin/sh
 +# Build the already-patched source snapshot, not an unmodified fork checkout.
 +set -eu
@@ -93,6 +93,8 @@ index 000000000..8688cecb8
 +[ -f internal/playback/copy_policy.go ]
 +[ -f internal/api/handlers/playback_bandwidth_policy.go ]
 +[ -f internal/requests/release_refresh.go ]
++[ -f internal/playback/engine/resolver.go ]
++[ -f migrations/sql/20270101070337_krickrox_playback_engine.sql ]
 +[ -f migrations/sql/20261230181005_krickrox_request_release.sql ]
 +grep -qx 'const HasHEVCPolicy = true' internal/playback/policy_hevc.go
 +grep -qx 'const HasBandwidthPolicy = true' internal/playback/policy_bandwidth.go
@@ -107,10 +109,10 @@ index 000000000..8688cecb8
 +  --tag "$image" .
 diff --git a/krickrox/release/smoke-amd64.sh b/krickrox/release/smoke-amd64.sh
 new file mode 100644
-index 000000000..0dc8ed98b
+index 000000000..67ed52c88
 --- /dev/null
 +++ b/krickrox/release/smoke-amd64.sh
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,56 @@
 +#!/bin/sh
 +# Test with an isolated database; never use credentials or mounts from a stack.
 +set -eu
@@ -156,6 +158,8 @@ index 000000000..0dc8ed98b
 +curl -fsS "$base/krickrox-source.html" | grep -F 'Download the corresponding KrickRox source'
 +test "$(docker exec "$db" psql -U smoke -d smoke -tAc 'select count(*) from goose_db_version where version_id = 20261214022924 and is_applied')" = 1
 +test "$(docker exec "$db" psql -U smoke -d smoke -tAc 'select count(*) from goose_db_version where version_id = 20261230181005 and is_applied')" = 1
++test "$(docker exec "$db" psql -U smoke -d smoke -tAc 'select count(*) from goose_db_version where version_id = 20270101070337 and is_applied')" = 1
++test "$(docker exec "$db" psql -U smoke -d smoke -tAc 'select count(*) from playback_engine where singleton and not enabled and generation = 0')" = 1
 +docker exec "$db" psql -U smoke -d smoke -v ON_ERROR_STOP=1 -c 'SELECT request_id FROM krickrox_request_release LIMIT 0' >/dev/null
 +docker exec "$app" sh -ec '
 +  for notice in LICENSE NOTICE THIRD_PARTY_NOTICES TRADEMARK ARTWORK playback-source.json; do
@@ -164,7 +168,7 @@ index 000000000..0dc8ed98b
 +  ffmpeg -version >/dev/null
 +  ffprobe -version >/dev/null
 +'
-+printf '%s\n' 'Verified integrated startup, policy and release migrations, branded shell, public source-offer route, shipped notices, ffmpeg and ffprobe.'
++printf '%s\n' 'Verified integrated startup, policy, release and disabled engine migrations, branded shell, public source-offer route, shipped notices, ffmpeg and ffprobe.'
 diff --git a/web/public/krickrox-source.html b/web/public/krickrox-source.html
 new file mode 100644
 index 000000000..801374185

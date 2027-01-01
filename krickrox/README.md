@@ -21,7 +21,7 @@ discards that worktree. An intentional partial profile is for development only.
 The build accepts only full. Hashes detect drift. Review changes to the runner, manifest and patches together.
 
 ```sh
-for p in stock core hevc bandwidth playback full
+for p in stock core hevc bandwidth playback upcoming full
 do
   ./krickrox/playback verify --profile "$p" || exit 1
   ./krickrox/playback test --profile "$p" || exit 1
@@ -51,8 +51,9 @@ and environment changes can affect binary bytes.
 | 020 HEVC copy | Playback planner, copy decoder, level bound, handler diagnostics and tests | Stock passes the same TV cases with equivalent controls |
 | 030 bandwidth | Connection handling, settings projection, probe recommendations and replan intent | Stock meets remote playback and recovery requirements |
 | 040 Upcoming requests | Admin queue, release evidence, API contract and web labels | Upstream offers an equivalent split and compatible pagination |
+| 050 Playback Policy Engine | Off-by-default policy objects, admin console and attempt enforcement | Retain migration and snapshots after deployment |
 
-The `playback` profile selects 010 through 030. Only `full` adds 040, whose
+The `playback` profile selects 010 through 030. The `upcoming` and `full` profiles add 040, whose
 generated API contract is based on the complete playback profile. No other
 profile installs its messages, migration, worker or capability. To regenerate
 its labels, follow the catalog steps below in a second clean checkout. Pass
@@ -111,13 +112,81 @@ again when the module returns. Zero measurements can mean evidence was absent.
   A genuine path change can reuse a recipe once. An unchanged estimate-only
   retry must leave the current stream intact.
 
+## Playback Policy Engine (050)
+
+Full builds add **Dashboard → Manage → Playback → Playback Policy Engine**
+at `/admin/playback/policies`. Existing global, account and device editors
+still work. A new installation or upgrade starts with the engine **off**.
+Saving an object, enabling the object or linking it does not turn it on.
+Every edit includes the generation that the administrator read. Reload after
+a conflict. The editor saves the entire ordered list for one scope at a time.
+
+1. Create a disabled object. Pick a template, set its value, save, then
+   enable the object. Review every listed scope before changing a shared object.
+2. Link it to Global, a type, a platform under a type, or a registered receiver.
+   For a first trial use a single test receiver. Enable the engine in Overview.
+   Start a **new** playback attempt and check Results from Live Activity.
+3. To limit phones, link a 1080p maximum to Phone. For Android TV, link
+   Prohibit VC-1 video copy to TV → Android. A receiver can clear an ordinary
+   inherited dimension limit or prohibition. Enforced ancestors take precedence
+   over descendants. At equal scope, enforcement wins, then the lowest position.
+   Block inheritance removes ordinary ancestor links only. Manual quality,
+   access, decoder, hardware and server limits still apply.
+
+A missing setting inherits the old policy, including explicit resets. Decoder
+mode and bitrate change together. HEVC exceptions need an enrolled receiver.
+Only receiver links can change the HEVC level bitrate. Network rules allow
+only Global and receiver links and account or receiver filters. Pre-start
+settings and probe requests have no reliable form factor or platform.
+A receiver match needs the current account, an active login and its device
+inventory entry. Compatibility hints cannot grant access. The type and
+platform lists accept only known spellings. Android alone has no implied type.
+Conditions combine with AND. Values within a list combine with OR, exclusions
+veto the match and a missing required fact never matches.
+
+Results show the captured facts, generation, winners, rejected links,
+legacy values and resulting method. Old attempts may have no trace. Coverage
+counts explicit local settings. A same-value winner owns that field.
+Unobserved or session-dependent winners may be conditional. The list shows
+up to 50 rows at once, with inactive receivers marked separately.
+
+Native online playback checks copies, alternative versions and bounded
+encodes. Software autorotation and hardware scaling can see opposite
+orientations. Where rotation is unknown, both must fit, so a portrait encode
+may be smaller than the cap. Unknown size under a cap can lead to refusal.
+The Jellyfin-compatible adapter has account and network-location facts only.
+It omits restricted sources when it cannot guarantee a compliant recipe.
+It has no native receiver exception or native attempt trace. File downloads,
+offline encoding and audio-only playback retain their existing behavior.
+No official player update is required.
+
+### Storage and recovery
+
+Goose `20270101070337` adds a singleton with a validated configuration
+document, an edit log and an index for observed device facts. Edits lock that
+row, check generation, validate the complete graph and record the actor and
+time in the same transaction. The graph is limited to 256 objects, 512 scopes,
+64 links per scope and 512 KiB. A trace retains at most 48 rejection reasons.
+Enabled configuration read errors stop new starts. The off switch works
+without decoding the saved document.
+
+Retain a verified backup and previous binary before rollout. Turn the engine
+off to restore the prior behavior on new starts. Existing attempts stay pinned.
+Check the old settings, audit rows and a new start on a restored copy. Do not
+down-migrate a live database. Rehearse any application downgrade separately.
+A forward revert should retain shipped migrations and backup classifications.
+Before shipping, removing 050 also requires removing its runner selection,
+marker checks, catalog option, tests, series, checksum and smoke assertions.
+For label generation use the catalog procedure below with `--engine` in its
+own clean translation checkout. Keep the resulting fragments in 050.
+
 ## Upgrades and rollback
 
 Core retains Goose version 20261214022924. The project's provider enables
 out-of-order migrations. On stock through 20261216130210 it applies the missing
 version once. An installation that recorded it keeps its table, revision IDs,
 actor and timestamps, scope index, account foreign key and JSONB decisions.
-All profiles containing core use the same schema. On staging, inspect
+All profiles containing core use the same legacy policy schema. On staging, inspect
 `goose_db_version`, `playback_policy_revisions` and
 `playback_v3_attempts.policy_decision` before and after startup. Verify
 one applied row for the policy version, inspect index and constraint definitions,

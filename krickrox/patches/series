@@ -2,3 +2,4 @@
 020-hevc-copy.patch
 030-bandwidth.patch
 040-upcoming-requests.patch
+050-playback-engine.patch

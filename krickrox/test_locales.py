@@ -57,6 +57,36 @@ class LocaleOverlayTest(unittest.TestCase):
         for tag in self.text:
             self.assertIn(key, json.loads((self.locales / f"{tag}.json").read_text()))
 
+    def test_engine_is_opt_in_and_validates_every_fragment(self):
+        catalog = self.generated.parent / "engine"
+        (catalog / "generated").mkdir(parents=True)
+        (catalog / "en.json").write_text('{"tab":"Engine"}')
+        key = "web.admin.playbackEngine.tab"
+        for tag in self.text:
+            data = {key: [{"type": 0, "value": "Engine"}]}
+            (catalog / "generated" / f"{tag}.json").write_text(json.dumps(data, indent=2) + "\n")
+        before = self.snapshot()
+        apply_overlay(self.root)
+        self.assertNotIn(key, self.keys.read_text())
+        for path, content in before.items():
+            path.write_bytes(content)
+        bad = catalog / "generated/ar-XB.json"
+        original = bad.read_bytes()
+        bad.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            apply_overlay(self.root, engine=True)
+        self.assertEqual(before, self.snapshot())
+        bad.write_bytes(original)
+        clash = self.locales / "de.json"
+        clash.write_text(json.dumps({key: []}))
+        with self.assertRaisesRegex(ValueError, "collision"):
+            apply_overlay(self.root, engine=True)
+        clash.unlink()
+        apply_overlay(self.root, engine=True)
+        self.assertIn(key, self.keys.read_text())
+        for tag in self.text:
+            self.assertIn(key, json.loads((self.locales / f"{tag}.json").read_text()))
+
     def test_new_upstream_tail_and_placeholder_survive(self):
         apply_overlay(self.root)
         for tag, text in self.text.items():
