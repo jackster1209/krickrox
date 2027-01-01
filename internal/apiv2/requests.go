@@ -210,6 +210,8 @@ type RequestTarget struct {
 
 // MediaRequest is one media request.
 type MediaRequest struct {
+	QueueRelease *mediarequests.QueueRelease `json:"queue_release,omitempty" doc:"Only on the opt-in upcoming and actionable admin lists"`
+
 	RequestedByApp       string                  `json:"requested_by_app,omitempty" doc:"The approved name of the third-party app that requested this title. Present only for connected app requests. The name does not identify a verified developer."`
 	ID                   ID                      `json:"id" example:"1834729"`
 	Provider             string                  `json:"provider" example:"tmdb"`

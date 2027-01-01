@@ -66,6 +66,12 @@ func (p *candidatePlannerV3) planVideo() PlannerResultV3 {
 		exhausted = exhaustedV3()
 	}
 	result := p.selectCandidateV3(p.videoCandidates(), p.enterVideoRoute, p.evaluateVideo, exhausted)
+	if result.Plan != nil && !p.input.CopyPolicy.AllowsDelivery(p.file, result) {
+		return terminalPlannerResultV3(TerminalNoAlternateVersionV3, "Video output would violate the playback policy.", false)
+	}
+	if p.input.CopyPolicy.RestrictsCopy(p.file) && result.Terminal != nil {
+		result.Terminal.Message = "Playback policy requires a compatible video encode or another authorized version. " + result.Terminal.Message
+	}
 	result.AdaptationReasons = p.videoAdaptationReasonsV3(result)
 	return result
 }
@@ -75,6 +81,9 @@ func (p *candidatePlannerV3) planVideo() PlannerResultV3 {
 func (p *candidatePlannerV3) videoFacts() *PlannerResultV3 {
 	in, file, source, f := p.input, p.file, p.source, &p.video
 	request := in.Request
+	if long, _ := in.CopyPolicy.box(); long != 0 && (len(file.VideoTracks) == 0 || file.VideoTracks[0].Width < 2 || file.VideoTracks[0].Height < 2) {
+		return refusalV3(terminalPlannerResultV3(TerminalNoAlternateVersionV3, "The playback policy requires verified video dimensions.", false))
+	}
 	policy := func(class string) SubtitlePolicyResultV3 {
 		return ResolveSubtitlePolicyV3(file, request, in.Settings.transcodes(), class, in.AdditionalSubtitles, in.AudioTrackIndex, in.SubtitleTrackFacts)
 	}
@@ -97,9 +106,13 @@ func (p *candidatePlannerV3) videoFacts() *PlannerResultV3 {
 			f.quality.BitrateKbps = min(f.quality.BitrateKbps, capKbps)
 		}
 	}
-	videoOK, evidenceInsufficient := videoEligibleV3(source, request)
+	videoOK, evidenceInsufficient := videoCopyEligibleV3(source, request, in.CopyPolicy)
 	if quirk, ok := high10DecodeOverrideV3(source, request); !videoOK && ok {
 		videoOK, f.high10 = true, quirk
+	}
+	if in.CopyPolicy.RestrictsCopy(file) {
+		videoOK = false
+		evidenceInsufficient = false
 	}
 	f.videoOK, f.evidenceInsufficient = videoOK, evidenceInsufficient
 	rangeOK, videoClaims := outputRangeEligibleV3(source, request)
@@ -347,6 +360,9 @@ func (p *candidatePlannerV3) videoCandidates() []candidateV3 {
 			c.route = candidateWebHDRV3
 		}
 		for _, subtitle := range subtitles {
+			if c.route != candidateTranscodeV3 && p.input.CopyPolicy.RestrictsCopy(p.file) {
+				return
+			}
 			if c.subtitle = subtitle; ok {
 				candidates = append(candidates, c)
 			}

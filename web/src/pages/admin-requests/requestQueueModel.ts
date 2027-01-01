@@ -3,11 +3,15 @@ import type { AdminRequestCounts, AdminRequestQueueView } from "@/api/v2/adminRe
 import { t, type MessageKey } from "@/i18n";
 import { canWithdrawRequest, formatRequestStatus } from "@/lib/mediaRequests";
 
-export type { AdminRequestQueueView as RequestQueueView };
+export type RequestQueueView = Exclude<AdminRequestQueueView, "actionable">;
+export function queueTransport(view: RequestQueueView, split: boolean): AdminRequestQueueView {
+  if (!split && view === "upcoming") return "in_progress";
+  return split && view === "in_progress" ? "actionable" : view;
+}
 
 /** The queue's views, in tab order, with the count each one shows. `label` and `empty` are message ids. */
 export const REQUEST_QUEUE_VIEWS: readonly {
-  value: AdminRequestQueueView;
+  value: RequestQueueView;
   label: MessageKey;
   empty: MessageKey;
 }[] = [
@@ -15,6 +19,11 @@ export const REQUEST_QUEUE_VIEWS: readonly {
     value: "needs_approval",
     label: "web.admin.requests.queue.view.needsApproval",
     empty: "web.admin.requests.queue.view.needsApprovalEmpty",
+  },
+  {
+    value: "upcoming",
+    label: "web.admin.upcomingRequests.tab",
+    empty: "web.admin.upcomingRequests.empty",
   },
   {
     value: "in_progress",
@@ -33,12 +42,12 @@ export const REQUEST_QUEUE_VIEWS: readonly {
   },
 ];
 
-export function parseRequestQueueView(value: string | null): AdminRequestQueueView | undefined {
+export function parseRequestQueueView(value: string | null): RequestQueueView | undefined {
   return REQUEST_QUEUE_VIEWS.find((view) => view.value === value)?.value;
 }
 
 /** The view the queue opens on: what needs approval, else what is under way. */
-export function defaultRequestQueueView(counts: AdminRequestCounts): AdminRequestQueueView {
+export function defaultRequestQueueView(counts: AdminRequestCounts): RequestQueueView {
   return counts.needs_approval > 0 ? "needs_approval" : "in_progress";
 }
 
@@ -48,8 +57,8 @@ export function defaultRequestQueueView(counts: AdminRequestCounts): AdminReques
  * (completed, or closed by a decline or cancellation).
  */
 export function requestQueueView(
-  request: Pick<MediaRequest, "status" | "outcome">,
-): AdminRequestQueueView {
+  request: Pick<MediaRequest, "status" | "outcome" | "queue_release">,
+): RequestQueueView {
   switch (request.outcome) {
     case "failed":
       return "failed";
@@ -59,7 +68,7 @@ export function requestQueueView(
   }
   if (request.status === "pending") return "needs_approval";
   if (request.status === "completed") return "done";
-  return "in_progress";
+  return request.queue_release?.waiting ? "upcoming" : "in_progress";
 }
 
 export type RequestQueueAction = "approve" | "decline" | "retry" | "cancel";
@@ -76,6 +85,7 @@ export function requestQueueActions(
   switch (requestQueueView(request)) {
     case "needs_approval":
       return withdrawable ? ["approve", "decline"] : [];
+    case "upcoming":
     case "in_progress":
       return withdrawable ? ["cancel"] : [];
     case "failed":

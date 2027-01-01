@@ -251,6 +251,9 @@ func TestBackupRestoreRoundTripDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	dbExec(t, pool, `UPDATE playback_engine SET generation=2,enabled=true,
+ document='{"objects":[{"id":"screen","name":"Screen","enabled":true,"settings":[{"key":"dimensions","mode":"720p"}]}]}'`)
+	dbExec(t, pool, `INSERT INTO playback_engine_edits(generation,actor_id,action) VALUES(2,1,'toggle')`)
 	seed := seedRoundTrip(t, pool, settings, store)
 	// A backup taken mid-pass must not carry progress for omitted data.
 	dbExec(t, pool, `INSERT INTO marker_packing_cursor
@@ -325,6 +328,11 @@ func TestBackupRestoreRoundTripDB(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer restoredPool.Close()
+		var configured bool
+		if err := restoredPool.QueryRow(ctx, `SELECT enabled AND generation=2 AND document#>>'{objects,0,settings,0,mode}'='720p'
+ AND EXISTS(SELECT 1 FROM playback_engine_edits WHERE generation=2 AND actor_id=1) FROM playback_engine`).Scan(&configured); err != nil || !configured {
+			t.Fatalf("engine restore: configured=%v err=%v", configured, err)
+		}
 		checkRestoredFiles(t, seed, blobsInto, restoredPool)
 		var keys int
 		if err := restoredPool.QueryRow(ctx, `SELECT (SELECT count(*) FROM auth_person_keys) + (SELECT count(*) FROM auth_device_keys)`).Scan(&keys); err != nil || keys != 0 {

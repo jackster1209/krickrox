@@ -258,6 +258,8 @@ type EffectivePolicy struct {
 }
 
 type Request struct {
+	QueueRelease *QueueRelease `json:"-"`
+
 	GrantedAppKeyID      string    `json:"-"`
 	GrantedAppName       string    `json:"-"`
 	ID                   string    `json:"id"`
@@ -548,8 +550,10 @@ type CreateRequestInput struct {
 
 // RequestPageKey identifies the last emitted request in descending creation order.
 type RequestPageKey struct {
-	CreatedAt time.Time `json:"created_at"`
-	ID        string    `json:"id"`
+	EligibleOn string    `json:"eligible_on,omitempty"`
+	Undated    bool      `json:"undated,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	ID         string    `json:"id"`
 }
 
 type ListFilter struct {
@@ -581,6 +585,8 @@ const (
 	AdminViewNeedsApproval AdminView = "needs_approval"
 	// AdminViewInProgress: approved and on its way to the library.
 	AdminViewInProgress AdminView = "in_progress"
+	AdminViewUpcoming   AdminView = "upcoming"
+	AdminViewActionable AdminView = "actionable"
 	// AdminViewFailed: failed; Retry sends it again.
 	AdminViewFailed AdminView = "failed"
 	// AdminViewDone: completed, or closed by a decline or cancellation.
@@ -590,7 +596,7 @@ const (
 // Valid reports whether v names a view.
 func (v AdminView) Valid() bool {
 	switch v {
-	case AdminViewNeedsApproval, AdminViewInProgress, AdminViewFailed, AdminViewDone:
+	case AdminViewNeedsApproval, AdminViewInProgress, AdminViewUpcoming, AdminViewActionable, AdminViewFailed, AdminViewDone:
 		return true
 	}
 	return false
@@ -598,6 +604,10 @@ func (v AdminView) Valid() bool {
 
 // AdminViewCounts counts the requests in each admin view.
 type AdminViewCounts struct {
+	Upcoming      int
+	Actionable    int
+	AsOfDay       string
+	Revision      string
 	NeedsApproval int
 	InProgress    int
 	Failed        int

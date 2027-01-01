@@ -1,0 +1,16 @@
+{
+  "tab": "Upcoming",
+  "empty": "No requests are waiting for release.",
+  "link": "View upcoming releases",
+  "digital": "Digital",
+  "physical": "Physical",
+  "series": "Series premiere",
+  "homeTbd": "Awaiting home release",
+  "season": "Season",
+  "tbd": "TBD",
+  "unknownMovie": "Home release unverified",
+  "unknownSeries": "Air date unverified",
+  "homeReason": "Waiting for a digital or physical release in the US. The date is an estimate.",
+  "seriesReason": "Waiting for the series premiere or the next outstanding season to start.",
+  "unverifiedReason": "Release information is missing or out of date. This request stays in progress."
+}

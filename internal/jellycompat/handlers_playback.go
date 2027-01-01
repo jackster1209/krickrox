@@ -49,6 +49,7 @@ import (
 	"github.com/Silo-Server/silo-server/internal/noderouting"
 	"github.com/Silo-Server/silo-server/internal/nodesource"
 	"github.com/Silo-Server/silo-server/internal/playback"
+	"github.com/Silo-Server/silo-server/internal/playback/engine"
 	"github.com/Silo-Server/silo-server/internal/streamlocation"
 	"github.com/Silo-Server/silo-server/internal/streamtoken"
 	"github.com/Silo-Server/silo-server/internal/subtitles"
@@ -373,6 +374,7 @@ type PlaybackWatchStopConfirmer interface {
 
 // PlaybackHandler serves Jellyfin playback negotiation endpoints.
 type PlaybackHandler struct {
+	engineState    func(context.Context, bool) (engine.Config, error)
 	cfg            *config.Config
 	content        ContentService
 	codec          *ResourceIDCodec
@@ -2667,6 +2669,11 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 			req.MediaSourceID = pathMediaSourceID
 		}
 	}
+	allowed, err := h.versionAllowed(r.Context(), session.StreamAppUserID)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", errEngineUnavailable.Error())
+		return
+	}
 	unreadableSkipped := false
 	const toneMapUnavailableMessage = "Tone-map capability discovery is temporarily unavailable"
 	toneMapProbePending := false
@@ -2684,7 +2691,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
 		}
 		// The native planner refuses a file ffprobe rejected (#1810); offering
 		// it here would hand the client a source that fails in its player.
-		if version.Unreadable {
+		if version.Unreadable || !allowed(version) {
 			unreadableSkipped = true
 			continue
 		}

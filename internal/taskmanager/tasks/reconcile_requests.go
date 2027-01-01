@@ -150,6 +150,11 @@ func (t *ReconcileRequestsTask) Execute(ctx context.Context, progress taskmanage
 		case reconcileLocksWaitedOut:
 			return fmt.Errorf("request download refresh held the request target write lock for over %s", requestTargetWriteWait)
 		}
+		// Defers run in reverse order. Do not hold reconciliation or target
+		// write locks during the independently bounded release lookup.
+		if refresher, ok := t.reconciler.(interface{ RefreshRequestReleases(context.Context) }); ok {
+			defer refresher.RefreshRequestReleases(ctx)
+		}
 		defer release()
 	}
 	result, err := t.reconciler.ReconcileRequests(ctx, t.limit)

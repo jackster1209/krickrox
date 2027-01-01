@@ -749,10 +749,30 @@ them out.
 
 ## Admin queue
 
-The admin queue groups requests by what an admin does next, from status and
-outcome alone so the database can filter and count them: needs approval
-(pending), in progress (approved, queued or downloading), failed, and done
-(completed, or closed by a decline or cancellation). An admin can retry a
+KrickRox keeps needs approval (pending), failed and done (completed, declined
+or cancelled). In the web admin queue, Upcoming contains active approved or
+queued requests with fresh evidence that all outstanding work awaits release.
+In Progress shows the rest, including downloads. Any live downloading target
+or queued target with a persisted transfer phase wins over a release estimate.
+A router acknowledgement alone does not. Neither view changes status, routing,
+history, user requests or the actions allowed on a request.
+
+Movies use the earliest US digital or physical date. A future theatrical date
+alone supports TBD until that day. Series use the first air date for whole
+series or the earliest outstanding requested season start. Known pre-release
+production can support an undated estimate. Partial imports invalidate changed
+season evidence. The calendar follows server local time (UTC by default).
+A date means eligible for release, with no promise of a successful download.
+
+After reconciliation releases its locks, one node takes an independent
+advisory lock. It checks up to 25 new or due requests with two workers and a
+15-second budget. Creation and admin reads never wait for this pass. The
+rebuildable projection is excluded from backups. Missing, ambiguous or expired
+evidence stays in In Progress. The pass retries errors with backoff, rechecks
+daily or within six hours near a release, and expires observations after 72
+hours. The web page polls counts and active views even without a download.
+
+An admin can retry a
 failed request or close it, which moves it to done. A closed request stays closed: a target that
 reports later updates only itself. A request's
 history is its `media_request_events` rows. Target updates record the

@@ -192,6 +192,19 @@ func (h *StreamHandler) HandleStream(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Media file not found")
 		return
 	}
+	// A reopened direct or progressive stream may resolve new probe
+	// facts. Use only the original attempt decision, never today's graph.
+	if h.PlanStoreV3 != nil && (session.PlayMethod == playback.PlayDirect || session.PlayMethod == playback.PlayRemux) {
+		attempt, err := h.PlanStoreV3.GetAttempt(r.Context(), sessionID)
+		if err != nil && !errors.Is(err, playback.ErrSessionNotFound) {
+			writeError(w, http.StatusServiceUnavailable, "internal_error", "Playback policy unavailable")
+			return
+		}
+		if attempt != nil && attempt.PolicyDecision.Policy.RestrictsCopy(file) {
+			writeError(w, http.StatusConflict, "conflict", "Playback policy prohibits this video copy")
+			return
+		}
+	}
 	if err := preflightPlaybackFile(r.Context(), file, h.MissingMarker, h.EventsHub); err != nil {
 		if isPlaybackFileMissing(err) {
 			h.abortPlaybackSession(r.Context(), session)

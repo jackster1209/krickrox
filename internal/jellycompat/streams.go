@@ -606,6 +606,14 @@ func (h *PlaybackHandler) HandleVideoStream(w http.ResponseWriter, r *http.Reque
 		if writeIfPlaySessionUnreadable(w, r, err) {
 			return
 		}
+		if errors.Is(err, errEngineUnavailable) {
+			writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", errEngineUnavailable.Error())
+			return
+		}
+		if errors.Is(err, errEngineRestricted) {
+			writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
+			return
+		}
 		if errors.Is(err, errServerBitrateScopeUnavailable) {
 			writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", "The server could not resolve the stream bitrate limit")
 			return
@@ -4324,6 +4332,10 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
 	if err != nil {
 		return nil, nil, errServerBitrateScopeUnavailable
 	}
+	allowed, err := h.versionAllowed(ctx, session.StreamAppUserID)
+	if err != nil {
+		return nil, nil, err
+	}
 	allow4KTranscode := h.allow4KVideoTranscode(ctx)
 	for _, version := range detail.Versions {
 		// Reused requests and reports may omit MediaSourceId. Keep their
@@ -4331,10 +4343,19 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
 		if sourceFromRoute && int64(version.FileID) != routeFileID {
 			continue
 		}
+		if !allowed(version) {
+			if sourceFromRoute || mediaSourceIDsEqual(h.codec.EncodeIntID(EncodedIDMediaSource, int64(version.FileID)), mediaSourceID) {
+				return nil, nil, errEngineRestricted
+			}
+			continue
+		}
 		source := h.buildPlaybackSource(routeID, playSessionID, version, DeviceProfile{}, playbackInfoRequest{serverBitrateCapKbps: serverBitrateCapKbps, streamLocation: string(streamlocation.FromContext(ctx)), episode: detail.Type == compatEpisodeType}, allow4KTranscode)
 		sources = append(sources, source)
 	}
 
+	if len(sources) == 0 && !sourceFromRoute {
+		return nil, nil, errEngineRestricted
+	}
 	ps := &PlaybackSession{
 		ID:                  playSessionID,
 		CompatToken:         session.Token,

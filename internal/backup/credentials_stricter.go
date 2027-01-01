@@ -218,6 +218,8 @@ const (
 // restoredFlagColumns are the boolean columns of restored tables that are
 // not stricterFlags, each with why the backup's value is the one to keep.
 var restoredFlagColumns = map[string]string{
+	"playback_engine.singleton":                               "Constant primary key for the single configuration row.",
+	"playback_engine.enabled":                                 "Restore the administrator’s selected playback constraints together with their configuration. No access rights are granted.",
 	"access_groups.is_default":                                "which group new accounts join; the invitation carry compares the policy it grants",
 	"admin_playback_history.compat_origin":                    whyHistory,
 	"admin_playback_history.completed":                        whyHistory,

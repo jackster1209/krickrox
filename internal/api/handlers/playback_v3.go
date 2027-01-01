@@ -2161,6 +2161,7 @@ func (h *PlaybackHandler) plannerInputV3(ctx context.Context, p planningV3, req 
 // listed file's downloaded subtitles.
 func (h *PlaybackHandler) plannerInputWithSubtitlesV3(ctx context.Context, p planningV3, req playback.StartRequestV3, file *models.MediaFile, audioIndex int, additional []playback.SubtitleInventoryEntryV3) playback.PlannerInputV3 {
 	return playback.PlannerInputV3{
+		CopyPolicy:           policyDecision(ctx).Policy,
 		Request:              req,
 		RequestedFile:        p.plannerRequestedFile,
 		EffectiveFile:        file,
@@ -2284,7 +2285,7 @@ func (h *PlaybackHandler) planStartV3(r *http.Request, p planningV3, req playbac
 	}
 	planned := alternateCandidateV3{file: effectiveFile, request: req, audioIndex: audioIndex, result: result, toneMapErr: toneMapCapabilityErr}
 	var warnings []playback.DegradationWarningV3
-	if req.AllowsAlternateVersions() && result.AnotherVersionMayPlay() {
+	if req.AllowsAlternateVersions() && (result.AnotherVersionMayPlay() || (result.Plan != nil && result.PlayMethod == playback.PlayTranscode && input.CopyPolicy.RestrictsCopy(effectiveFile))) {
 		accessFilter := requestAccessFilter(r)
 		alternates, alternateErr := h.findAlternateFiles(ctx, alternateBase, accessFilter)
 		if alternateErr != nil {
@@ -2376,6 +2377,10 @@ func (p planningV3) selectedAudioLanguage(file *models.MediaFile, index int) str
 func (h *PlaybackHandler) planAlternateVersionV3(ctx context.Context, f alternateFallbackV3, planned alternateCandidateV3) (chosen alternateCandidateV3, subtitleDegraded, subtitleNotShown bool) {
 	// Audio permission alone blocked this track. A copy in another language
 	// cannot replace it, even when the client can decode that copy.
+	engineRestricted := policyDecision(ctx).Policy.RestrictsCopy(planned.file)
+	if engineRestricted && planned.result.Plan != nil {
+		f.planning.audioLanguage = f.planning.selectedAudioLanguage(planned.file, planned.audioIndex)
+	}
 	selectedLanguage := f.planning.selectedAudioLanguage(planned.file, planned.audioIndex)
 	if planned.result.Terminal != nil && planned.result.Terminal.Reason == playback.TerminalAudioTranscodingDisabledV3 {
 		f.planning.audioLanguage = selectedLanguage
@@ -2402,7 +2407,13 @@ func (h *PlaybackHandler) planAlternateVersionV3(ctx context.Context, f alternat
 		if alternate == nil || alternate.PresentationPartIndex != planned.file.PresentationPartIndex {
 			continue
 		}
+		if engineRestricted && (alternate.EditionKey != planned.file.EditionKey || alternate.MediaFolderID != planned.file.MediaFolderID) {
+			continue
+		}
 		candidate, subtitleDropped, ok := h.planAlternateCandidateV3(ctx, f, planned.request, alternate)
+		if engineRestricted && planned.result.Plan != nil && (candidate.result.PlayMethod == playback.PlayTranscode || subtitleDropped) {
+			continue
+		}
 		if !ok {
 			continue
 		}
@@ -2586,6 +2597,10 @@ func (h *PlaybackHandler) startPlaybackApplicationV3(r *http.Request, body []byt
 		return playback.DecisionResponseV3{}, playbackFileOperationError(fileErr)
 	}
 	partyRevision, err := h.preparePartyStart(r.Context(), userID, &req)
+	if err != nil {
+		return playback.DecisionResponseV3{}, err
+	}
+	r, err = h.startPolicy(r, req, !requestedFile.IsAudioOnly())
 	if err != nil {
 		return playback.DecisionResponseV3{}, err
 	}
@@ -3065,6 +3080,7 @@ func (h *PlaybackHandler) startPlannedPlaybackV3(r *http.Request, userID int, pr
 	record.LoginSessionID = apimw.LoginSessionID(r.Context())
 	record.PartyPreparationRevision = intent.partyRevision
 	record.PlanAttribution = playback.StartPlanAttribution(&startEntry)
+	policyRecord(r.Context(), &record)
 	if err := h.updateV3SessionState(r.Context(), session, effectiveFile, result, transport, mode); err != nil {
 		transport.rollback()
 		abort()
@@ -3739,6 +3755,10 @@ func (h *PlaybackHandler) validateLocalProgressiveCapabilitiesV3(ctx context.Con
 func (h *PlaybackHandler) prepareTransportTimelineV3(ctx context.Context, session *playback.Session, file *models.MediaFile, result playback.PlannerResultV3, wholeTitle bool) (preparedTimelineV3, *transportErrorV3) {
 	if result.Plan == nil {
 		return preparedTimelineV3{}, nil
+	}
+
+	if !policyDecision(ctx).Policy.AllowsDelivery(file, result) {
+		return preparedTimelineV3{}, &transportErrorV3{reason: playback.TerminalNoAlternateVersionV3, message: "The pinned playback policy does not allow this route."}
 	}
 
 	requested := result.Plan.Timeline.SourceStartSeconds
@@ -6290,6 +6310,9 @@ func (h *PlaybackHandler) runOwnedReplanV3(r *http.Request, sessionID string, re
 		if transport != nil {
 			transport.rollback()
 		}
+		if replanErr.reason == "unchanged_estimate" {
+			return playback.DecisionResponseV3{}, playbackOperationError(http.StatusBadRequest, "bad_request", replanErr.message)
+		}
 		if replanErr.dependencyUnavailable {
 			// A dependency that is down decides no replan: nothing is stored, the
 			// lease is released, and the same request runs again once it answers.
@@ -6711,6 +6734,8 @@ func (h *PlaybackHandler) executeReplanWithRetryV3(r *http.Request, record *play
 // executeReplanV3 prepares an atomic replacement for a failed playback route.
 func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.AttemptRecordV3, req playback.ReplanRequestV3) (playback.DecisionResponseV3, playback.AttemptRecordV3, *preparedTransportV3, *transportErrorV3) {
 	r = r.WithContext(withPlaybackRoutingPolicySnapshotV3(r.Context(), h.playbackRoutingPolicyV3()))
+	d := &playback.PolicyDecision{Policy: record.PolicyDecision.Policy.Active(), Operation: string(req.Operation), Failure: req.Failure.Classification, RawEstimateKbps: intOrZeroHandlerV3(req.BandwidthEstimateKbps), RawSource: req.BandwidthEstimateSource, ObservedKbps: intOrZeroHandlerV3(req.ObservedThroughputKbps)}
+	r = r.WithContext(context.WithValue(r.Context(), policyKey{}, d))
 	r = r.WithContext(withServerBitrateCapV3(r.Context(), record.ServerBitrateCapKbps))
 	r = r.WithContext(withCueIndexReadsV3(r.Context()))
 	audioDegraded := false
@@ -6792,6 +6817,7 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
 	proxyOriginRecovery := !userIntentOperation &&
 		req.Failure.Classification == "sourceRefused" &&
 		strings.HasPrefix(record.CurrentPlan.Stream.URL, "http")
+	ignoreEstimate := ignoredEstimateIntent(d.Policy, req, start)
 	intentChange := false
 	if seekScopedRecovery {
 		if err := validateSeekRecoveryRequestV3(record, req); err != nil {
@@ -6824,13 +6850,13 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
 			intentChange = audioSelectionDiffersFromStartV3(req.SelectedTracks, start) ||
 				subtitleSelectionDiffersFromStartV3(req.SelectedTracks, start)
 		case qualityChange:
-			intentChange = qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
+			intentChange = !ignoreEstimate && qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
 		case outputChange:
 			intentChange = true
 		default:
 			switch req.Failure.Classification {
 			case "quality_changed":
-				intentChange = qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
+				intentChange = !ignoreEstimate && qualityIntentChangedV3(req, start, record.EffectiveMediaFileID, record.RequestedMediaFileID)
 			case "audio_track_changed":
 				intentChange = audioSelectionDiffersFromStartV3(req.SelectedTracks, start)
 			case "subtitle_track_changed":
@@ -7105,7 +7131,7 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
 	// A quality change, and an output change that went back to the requested
 	// edition, choose a version again. Under a buffering budget that must not
 	// be the source that stalled. A track change stays on the mounted version.
-	choosesVersion := qualityChange || (intentChange && !pinnedTrackChange)
+	choosesVersion := qualityChange && !ignoreEstimate || (intentChange && !pinnedTrackChange)
 	edition := effectiveFile
 	if effectiveFile.EditionKey != requestedFile.EditionKey {
 		edition = requestedFile
@@ -7262,6 +7288,11 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
 		terminalRecord := *record
 		terminalRecord.PlanAttribution = playback.ReplanPlanAttribution(req.ReplanRequestID, nil)
 		return playback.NewTerminalResponseV3(result.Terminal.Reason, result.Terminal.Message, result.Terminal.Retryable), terminalRecord, nil, nil
+	}
+	// Refuse an estimate-only retry that would reload identical media.
+	// The existing invalid-intent response leaves the current session running.
+	if qualityChange && ignoreEstimate && result.Plan.PlanAttemptKey == record.CurrentPlan.PlanAttemptKey && result.Plan.PlanAttemptKey != "" {
+		return playback.DecisionResponseV3{}, *record, nil, &transportErrorV3{reason: "unchanged_estimate", message: "The estimate does not change this playback plan."}
 	}
 	// Replans degrade the same two ways starts do, and clients read the same
 	// contract: silently swapping audio to the default or turning subtitles
@@ -7437,6 +7468,7 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
 		updated.DesiredTracks = desired
 	}
 	updated.EffectiveMediaFileID = effectiveFile.ID
+	policyRecord(r.Context(), &updated)
 	updated.ExpiresAt = time.Now().Add(playback.MaxTokenTTL)
 	if transportReused {
 		if expiresAt, parseErr := time.Parse(time.RFC3339, result.Plan.ExpiresAt); parseErr == nil {
@@ -8968,6 +9000,7 @@ func (h *PlaybackHandler) persistTerminalStartDecisionV3(ctx context.Context, us
 		RequestDigest:        requestDigests.current,
 		ExpiresAt:            time.Now().Add(playback.MaxTokenTTL),
 	}
+	policyRecord(ctx, &record)
 	if err := h.PlanStoreV3.SaveAttempt(ctx, record); err == nil {
 		// Only the request whose own save stored the refusal records it; a
 		// replay below, or a lost race, belongs to the first request.
