@@ -365,6 +365,8 @@ export type AdminRequestEvent = Schemas["AdminRequestEvent"];
 
 export interface AdminRequestQueueFilter {
   view: AdminRequestQueueView;
+  /** Local cache identity, never sent as a filter. */
+  snapshot?: string;
   /** A title substring, or an exact TMDB ID. */
   q?: string;
   mediaType?: RequestMediaType;
@@ -377,7 +379,7 @@ export interface AdminRequestQueuePage {
   nextCursor?: string;
 }
 
-/** One page of the admin queue, newest request first. */
+/** One server-ordered page of the admin queue. */
 export async function listAdminRequestQueuePageV2(
   filter: AdminRequestQueueFilter,
   options: { limit?: number; cursor?: string; signal?: AbortSignal } = {},

@@ -1,0 +1,86 @@
+{
+  "web.admin.upcomingRequests.tab": [
+    {
+      "type": 0,
+      "value": "⟦Ûþçöɱîñĝ~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.empty": [
+    {
+      "type": 0,
+      "value": "⟦Ñö ŕéǫûéšţš åŕé ŵåîţîñĝ ƒöŕ ŕéļéåšé.~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.link": [
+    {
+      "type": 0,
+      "value": "⟦Ṽîéŵ ûþçöɱîñĝ ŕéļéåšéš~~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.digital": [
+    {
+      "type": 0,
+      "value": "⟦Đîĝîţåļ~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.physical": [
+    {
+      "type": 0,
+      "value": "⟦Þĥýšîçåļ~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.series": [
+    {
+      "type": 0,
+      "value": "⟦Šéŕîéš þŕéɱîéŕé~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.homeTbd": [
+    {
+      "type": 0,
+      "value": "⟦Åŵåîţîñĝ ĥöɱé ŕéļéåšé~~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.season": [
+    {
+      "type": 0,
+      "value": "⟦Šéåšöñ~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.tbd": [
+    {
+      "type": 0,
+      "value": "⟦ŢƁĐ~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownMovie": [
+    {
+      "type": 0,
+      "value": "⟦Ĥöɱé ŕéļéåšé ûñṽéŕîƒîéđ~~~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownSeries": [
+    {
+      "type": 0,
+      "value": "⟦Åîŕ đåţé ûñṽéŕîƒîéđ~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.homeReason": [
+    {
+      "type": 0,
+      "value": "⟦Ŵåîţîñĝ ƒöŕ å đîĝîţåļ öŕ þĥýšîçåļ ŕéļéåšé îñ ţĥé ÛŠ. Ţĥé đåţé îš åñ éšţîɱåţé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.seriesReason": [
+    {
+      "type": 0,
+      "value": "⟦Ŵåîţîñĝ ƒöŕ ţĥé šéŕîéš þŕéɱîéŕé öŕ ţĥé ñéẋţ öûţšţåñđîñĝ šéåšöñ ţö šţåŕţ.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ],
+  "web.admin.upcomingRequests.unverifiedReason": [
+    {
+      "type": 0,
+      "value": "⟦Ŕéļéåšé îñƒöŕɱåţîöñ îš ɱîššîñĝ öŕ öûţ öƒ đåţé. Ţĥîš ŕéǫûéšţ šţåýš îñ þŕöĝŕéšš.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
+    }
+  ]
+}

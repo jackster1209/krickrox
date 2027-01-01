@@ -1,0 +1,86 @@
+{
+  "web.admin.upcomingRequests.tab": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EUpcoming\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.empty": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ENo requests are waiting for release.\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.link": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EView upcoming releases\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.digital": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EDigital\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.physical": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EPhysical\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.series": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESeries premiere\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.homeTbd": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAwaiting home release\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.season": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ESeason\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.tbd": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ETBD\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownMovie": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EHome release unverified\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.unknownSeries": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EAir date unverified\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.homeReason": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EWaiting for a digital or physical release in the US. The date is an estimate.\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.seriesReason": [
+    {
+      "type": 0,
+      "value": "\u200F\u202EWaiting for the series premiere or the next outstanding season to start.\u202C"
+    }
+  ],
+  "web.admin.upcomingRequests.unverifiedReason": [
+    {
+      "type": 0,
+      "value": "\u200F\u202ERelease information is missing or out of date. This request stays in progress.\u202C"
+    }
+  ]
+}
