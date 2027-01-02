@@ -160,6 +160,39 @@ It has no native receiver exception or native attempt trace. File downloads,
 offline encoding and audio-only playback retain their existing behavior.
 No official player update is required.
 
+### Mobile limits and policy deletion
+
+In Policy Objects, create **Remote Mobile Devices**. Include **Phone** and
+**Tablet** under Device type and **Remote** under Location. Choose **1080p**
+and enter **5** in Maximum playback bitrate. Leave the other settings blank.
+Save, enable the object and add an ordinary Global link. Test first with
+an additional account filter. Activation remains a separate Overview action.
+
+Search by name or identifier. Receiver selections include their owning
+account. Offline devices stay searchable while registered. A missing directory
+entry leaves a removable identifier in the rule. A lookup failure does not
+remove the condition. Exclusions take priority over inclusions.
+
+Maximum playback bitrate accepts 0.1 through 1,000 Mbps with up to three
+decimal places. Blank inherits. Link precedence picks one policy value, then
+the tightest positive viewer, server and policy limit applies. A 5 Mbps rule
+allows a compatible 5,000 kbps file, including audio. Unknown totals require
+a bounded encode or refusal. The planner reserves audio before sizing video.
+Direct files are checked against their aggregate and switchable tracks.
+Variable-rate peaks, transport overhead and buffering can exceed the displayed
+rate. This setting controls media per stream and does not shape traffic.
+
+**Delete policy** lists every affected scope. Confirming removes the saved
+object and all its links in one audited edit. Cancel or reload after a conflict
+to review the new impact before confirming again. Existing attempts keep
+their captured decisions. Disabling the engine will not undo deletion.
+
+Version 1.1 adds no migration. Before downgrading to 1.0, back up the
+configuration and audit data, clear the bitrate field in **every** object
+(including disabled and unlinked ones), then drain capped sessions. The old
+validator rejects the new key even on disabled objects. Avoid mixed versions
+during enforcement. Rehearse the older reader against a restored copy first.
+
 ### Storage and recovery
 
 Goose `20270101070337` adds a singleton with a validated configuration

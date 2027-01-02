@@ -1,58 +1,66 @@
-From abe0e26adc3debf759e0e487b894a46c79c2b745 Mon Sep 17 00:00:00 2001
+From 5301613dd90046b06f236d986e0d0b445f83dc0a Mon Sep 17 00:00:00 2001
 From: KrickRox build <build@krickrox.invalid>
-Date: Fri, 1 Jan 2027 13:29:06 +0000
+Date: Fri, 1 Jan 2027 23:33:41 +0000
 Subject: [PATCH] feat(playback): add opt-in playback policy objects and pinned
  video constraints
 
 Keep the existing policy and playback protocol as the baseline. Resolve administrator links once per attempt, bound video recipes and surface decisions in a dedicated acting-admin console.
 ---
- contracts/api/v2/openapi.json                 | 1143 +++++++++++++++++
- internal/api/handlers/playback_engine.go      |  155 +++
- internal/api/handlers/playback_engine_test.go |  136 ++
- internal/api/handlers/playback_policy.go      |   17 +-
- internal/api/handlers/playback_v3.go          |   18 +-
- internal/api/handlers/stream.go               |   13 +
- internal/apiv2/admin_playback_engine.go       |  108 ++
- internal/apiv2/admin_playback_engine_test.go  |   75 ++
+ contracts/api/v2/openapi.json                 | 1448 +++++++++++++++++
+ internal/api/handlers/playback_connection.go  |    9 +-
+ internal/api/handlers/playback_engine.go      |  165 ++
+ internal/api/handlers/playback_engine_test.go |  189 +++
+ internal/api/handlers/playback_policy.go      |   36 +-
+ .../api/handlers/playback_transcode_rehome.go |   12 +
+ internal/api/handlers/playback_v3.go          |   31 +-
+ internal/api/handlers/stream.go               |   15 +
+ internal/apiv2/admin_playback_engine.go       |  181 +++
+ internal/apiv2/admin_playback_engine_test.go  |  127 ++
  internal/apiv2/admin_playback_policy.go       |    1 +
- internal/apiv2/schema_names.go                |   16 +
+ internal/apiv2/schema_names.go                |   20 +
  internal/backup/backup_postgres_test.go       |    8 +
  internal/backup/credentials_stricter.go       |    2 +
  internal/backup/tables.go                     |    2 +-
- internal/jellycompat/handlers_playback.go     |    9 +-
- internal/jellycompat/playback_engine.go       |   37 +
- internal/jellycompat/playback_engine_test.go  |   41 +
+ internal/jellycompat/handlers_playback.go     |   17 +-
+ internal/jellycompat/playback_engine.go       |   65 +
+ internal/jellycompat/playback_engine_test.go  |   79 +
+ internal/jellycompat/playback_sessions.go     |    1 +
  internal/jellycompat/router.go                |    4 +
- internal/jellycompat/streams.go               |   21 +
- internal/playback/admin_policy.go             |    1 +
+ internal/jellycompat/streams.go               |   62 +-
+ internal/playback/admin_policy.go             |    5 +
+ internal/playback/candidate_planner_v3.go     |    4 +
  internal/playback/candidate_routes_v3.go      |    3 +
- internal/playback/candidate_video_v3.go       |   16 +
+ internal/playback/candidate_video_v3.go       |   19 +
  internal/playback/engine/coverage.go          |   58 +
- internal/playback/engine/edit.go              |   97 ++
- internal/playback/engine/resolver.go          |  389 ++++++
- internal/playback/engine/resolver_test.go     |  117 ++
+ internal/playback/engine/edit.go              |  118 ++
+ internal/playback/engine/options.go           |   19 +
+ internal/playback/engine/resolver.go          |  406 +++++
+ internal/playback/engine/resolver_test.go     |  175 ++
+ internal/playback/engine_budget.go            |   84 +
  internal/playback/engine_legacy_test.go       |   23 +
  internal/playback/engine_policy.go            |   53 +
  internal/playback/engine_policy_test.go       |   26 +
- internal/playback/engine_video.go             |  130 ++
- internal/playback/engine_video_test.go        |  117 ++
- internal/playback/planstore/engine.go         |  151 +++
- internal/playback/planstore/engine_test.go    |   96 ++
+ internal/playback/engine_video.go             |  141 ++
+ internal/playback/engine_video_test.go        |  197 +++
+ internal/playback/plan_v3.go                  |    6 +-
+ internal/playback/planstore/engine.go         |  227 +++
+ internal/playback/planstore/engine_test.go    |  173 ++
  krickrox/catalog/catalog.py                   |    6 +
- krickrox/catalog/engine/en.json               |  110 ++
- krickrox/catalog/engine/generated/ar-XB.json  |  650 ++++++++++
- krickrox/catalog/engine/generated/en-XA.json  |  650 ++++++++++
- krickrox/catalog/engine/generated/en.json     |  650 ++++++++++
+ krickrox/catalog/engine/en.json               |  161 ++
+ krickrox/catalog/engine/generated/ar-XB.json  |  956 +++++++++++
+ krickrox/catalog/engine/generated/en-XA.json  |  956 +++++++++++
+ krickrox/catalog/engine/generated/en.json     |  956 +++++++++++
  ...0270101070337_krickrox_playback_engine.sql |   24 +
  scripts/ci/db-contracts.txt                   |    1 +
  web/src/App.tsx                               |    2 +
- web/src/api/v2/operations.ts                  |    4 +
- web/src/api/v2/schema.ts                      |  643 ++++++++++
+ web/src/api/v2/operations.ts                  |    5 +
+ web/src/api/v2/schema.ts                      |  826 ++++++++++
  web/src/components/admin/PlaybackPolicy.tsx   |    7 +
  web/src/lib/adminNavigation.ts                |    8 +
- web/src/pages/AdminPlaybackPolicies.test.tsx  |  135 ++
- web/src/pages/AdminPlaybackPolicies.tsx       |  875 +++++++++++++
- 46 files changed, 6841 insertions(+), 7 deletions(-)
+ web/src/pages/AdminPlaybackPolicies.test.tsx  |  303 ++++
+ web/src/pages/AdminPlaybackPolicies.tsx       | 1210 ++++++++++++++
+ web/src/pages/playbackMbps.ts                 |   15 +
+ 54 files changed, 9629 insertions(+), 18 deletions(-)
  create mode 100644 internal/api/handlers/playback_engine.go
  create mode 100644 internal/api/handlers/playback_engine_test.go
  create mode 100644 internal/apiv2/admin_playback_engine.go
@@ -61,8 +69,10 @@ Keep the existing policy and playback protocol as the baseline. Resolve administ
  create mode 100644 internal/jellycompat/playback_engine_test.go
  create mode 100644 internal/playback/engine/coverage.go
  create mode 100644 internal/playback/engine/edit.go
+ create mode 100644 internal/playback/engine/options.go
  create mode 100644 internal/playback/engine/resolver.go
  create mode 100644 internal/playback/engine/resolver_test.go
+ create mode 100644 internal/playback/engine_budget.go
  create mode 100644 internal/playback/engine_legacy_test.go
  create mode 100644 internal/playback/engine_policy.go
  create mode 100644 internal/playback/engine_policy_test.go
@@ -77,9 +87,10 @@ Keep the existing policy and playback protocol as the baseline. Resolve administ
  create mode 100644 migrations/sql/20270101070337_krickrox_playback_engine.sql
  create mode 100644 web/src/pages/AdminPlaybackPolicies.test.tsx
  create mode 100644 web/src/pages/AdminPlaybackPolicies.tsx
+ create mode 100644 web/src/pages/playbackMbps.ts
 
 diff --git a/contracts/api/v2/openapi.json b/contracts/api/v2/openapi.json
-index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d85156454bc4 100644
+index 698fe818cce370f42ede2276344bdde7990f54ec..5821aab471998bebbce52fa22e12a824edc4b71b 100644
 --- a/contracts/api/v2/openapi.json
 +++ b/contracts/api/v2/openapi.json
 @@ -26396,6 +26396,9 @@
@@ -92,7 +103,7 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
            "hevc": {
              "enum": [
                "",
-@@ -54242,6 +54245,121 @@
+@@ -54247,6 +54250,124 @@
          ],
          "type": "object"
        },
@@ -195,6 +206,9 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
 +      "EngineState": {
 +        "additionalProperties": false,
 +        "properties": {
++          "choices": {
++            "$ref": "#/components/schemas/PlaybackEngineChoices"
++          },
 +          "config": {
 +            "$ref": "#/components/schemas/PlaybackEngineConfig"
 +          },
@@ -214,7 +228,7 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
        "EnrollAppKeysInputBody": {
          "additionalProperties": false,
          "properties": {
-@@ -65932,6 +66050,401 @@
+@@ -65937,6 +66058,509 @@
          ],
          "type": "object"
        },
@@ -238,6 +252,35 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
 +        "required": [
 +          "scope",
 +          "blocked"
++        ],
++        "type": "object"
++      },
++      "PlaybackEngineChoices": {
++        "additionalProperties": false,
++        "properties": {
++          "locations": {
++            "items": {
++              "type": "string"
++            },
++            "type": "array"
++          },
++          "platforms": {
++            "items": {
++              "type": "string"
++            },
++            "type": "array"
++          },
++          "types": {
++            "items": {
++              "type": "string"
++            },
++            "type": "array"
++          }
++        },
++        "required": [
++          "types",
++          "platforms",
++          "locations"
 +        ],
 +        "type": "object"
 +      },
@@ -307,6 +350,7 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
 +              "toggle",
 +              "object",
 +              "delete",
++              "unlink_delete",
 +              "scope"
 +            ],
 +            "type": "string"
@@ -408,9 +452,45 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
 +        ],
 +        "type": "object"
 +      },
++      "PlaybackEngineLookup": {
++        "additionalProperties": false,
++        "properties": {
++          "field": {
++            "enum": [
++              "account",
++              "receiver"
++            ],
++            "type": "string"
++          },
++          "offset": {
++            "format": "int64",
++            "maximum": 1000000,
++            "minimum": 0,
++            "type": "integer"
++          },
++          "query": {
++            "maxLength": 128,
++            "type": "string"
++          },
++          "selected": {
++            "items": {
++              "type": "string"
++            },
++            "maxItems": 64,
++            "type": "array"
++          }
++        },
++        "required": [
++          "field"
++        ],
++        "type": "object"
++      },
 +      "PlaybackEngineObject": {
 +        "additionalProperties": false,
 +        "properties": {
++          "additional_setting": {
++            "$ref": "#/components/schemas/PlaybackEngineValue"
++          },
 +          "conditions": {
 +            "items": {
 +              "$ref": "#/components/schemas/PlaybackEngineCondition"
@@ -444,6 +524,48 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
 +        "required": [
 +          "name",
 +          "enabled"
++        ],
++        "type": "object"
++      },
++      "PlaybackEngineOption": {
++        "additionalProperties": false,
++        "properties": {
++          "label": {
++            "type": "string"
++          },
++          "value": {
++            "type": "string"
++          }
++        },
++        "required": [
++          "value",
++          "label"
++        ],
++        "type": "object"
++      },
++      "PlaybackEngineOptions": {
++        "additionalProperties": false,
++        "properties": {
++          "more": {
++            "type": "boolean"
++          },
++          "rows": {
++            "items": {
++              "$ref": "#/components/schemas/PlaybackEngineOption"
++            },
++            "type": "array"
++          },
++          "selected": {
++            "items": {
++              "$ref": "#/components/schemas/PlaybackEngineOption"
++            },
++            "type": "array"
++          }
++        },
++        "required": [
++          "rows",
++          "selected",
++          "more"
 +        ],
 +        "type": "object"
 +      },
@@ -616,7 +738,39 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
        "PlaybackLearnedLimit": {
          "additionalProperties": false,
          "properties": {
-@@ -148857,6 +149370,636 @@
+@@ -68134,6 +68758,9 @@
+             "format": "int64",
+             "type": "integer"
+           },
++          "budget_reason": {
++            "type": "string"
++          },
+           "decision": {
+             "type": "string"
+           },
+@@ -68147,6 +68774,10 @@
+           "delivery": {
+             "type": "string"
+           },
++          "effective_cap_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
+           "effective_decoder_kbps": {
+             "format": "int64",
+             "type": "integer"
+@@ -68187,6 +68818,10 @@
+           "policy": {
+             "$ref": "#/components/schemas/AdminPolicy"
+           },
++          "policy_cap_kbps": {
++            "format": "int64",
++            "type": "integer"
++          },
+           "probe_kbps": {
+             "format": "int64",
+             "type": "integer"
+@@ -148867,6 +149502,819 @@
          "x-silo-service-backed": true
        }
      },
@@ -1097,6 +1251,189 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
 +        "x-silo-service-backed": true
 +      }
 +    },
++    "/api/v2/admin/playback-policy/engine/options": {
++      "post": {
++        "operationId": "lookupPlaybackConditions",
++        "parameters": [
++          {
++            "description": "Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted.",
++            "in": "header",
++            "name": "X-Profile-Id",
++            "schema": {
++              "examples": [
++                "1"
++              ],
++              "type": "string"
++            }
++          },
++          {
++            "description": "Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked",
++            "in": "header",
++            "name": "X-Profile-Token",
++            "schema": {
++              "examples": [
++                "pvt_5f3a9c1e7b2d4e8fa0c6"
++              ],
++              "type": "string"
++            }
++          }
++        ],
++        "requestBody": {
++          "content": {
++            "application/json": {
++              "schema": {
++                "$ref": "#/components/schemas/PlaybackEngineLookup"
++              }
++            }
++          },
++          "required": true
++        },
++        "responses": {
++          "200": {
++            "content": {
++              "application/json": {
++                "schema": {
++                  "$ref": "#/components/schemas/PlaybackEngineOptions"
++                }
++              }
++            },
++            "description": "OK"
++          },
++          "400": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Bad Request"
++          },
++          "401": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unauthorized"
++          },
++          "403": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Forbidden"
++          },
++          "404": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Found"
++          },
++          "406": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Not Acceptable"
++          },
++          "408": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Request Timeout"
++          },
++          "413": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Request Entity Too Large"
++          },
++          "415": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unsupported Media Type"
++          },
++          "422": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Unprocessable Entity"
++          },
++          "429": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Too Many Requests"
++          },
++          "500": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Internal Server Error"
++          },
++          "503": {
++            "content": {
++              "application/problem+json": {
++                "schema": {
++                  "$ref": "#/components/schemas/Problem"
++                }
++              }
++            },
++            "description": "Service Unavailable"
++          }
++        },
++        "security": [
++          {
++            "bearerAuth": []
++          }
++        ],
++        "summary": "Search accounts or registered receivers and resolve saved condition values.",
++        "tags": [
++          "admin"
++        ],
++        "x-silo-class": "acting_admin",
++        "x-silo-retry-safety": "natural_idempotent",
++        "x-silo-service-backed": true
++      }
++    },
 +    "/api/v2/admin/playback-policy/engine/result": {
 +      "get": {
 +        "operationId": "getPlaybackEngineResult",
@@ -1253,12 +1590,46 @@ index 831dfd6bc6eb3b2deb0b0f74f097bc28e4adce2e..2eaf18556a468e6ba79f84d5f515d851
      "/api/v2/admin/playback-policy/sessions/{session_id}": {
        "get": {
          "operationId": "getAdminPlaybackDecision",
+diff --git a/internal/api/handlers/playback_connection.go b/internal/api/handlers/playback_connection.go
+index 104d1dfff75fa8593121d492c37d30a356b64311..644443060bfb87727cfa0174301394c7e2a16ee4 100644
+--- a/internal/api/handlers/playback_connection.go
++++ b/internal/api/handlers/playback_connection.go
+@@ -356,6 +356,10 @@ func (h *PlaybackHandler) lowerBufferedVersion(r *http.Request, req playback.Sta
+ 		return base, req, audio
+ 	}
+ 	budget := bufferedVersionBudgetV3(req)
++	policy := policyDecision(r.Context()).Policy
++	if limit := policy.MediaBudget(); limit > 0 && (budget <= 0 || limit < budget) {
++		budget = limit
++	}
+ 	if budget <= 0 {
+ 		return base, req, audio
+ 	}
+@@ -364,7 +368,7 @@ func (h *PlaybackHandler) lowerBufferedVersion(r *http.Request, req playback.Sta
+ 	}
+ 	source := playback.SourceDescriptorFromFileV3(base, audio)
+ 	unknownVideoRate := source.BitrateKbps <= 0 && source.VideoCodec != ""
+-	if !unknownVideoRate && source.BitrateKbps <= budget {
++	if !unknownVideoRate && source.BitrateKbps <= budget && (policy.MediaBudget() == 0 || !policy.RestrictsCopy(base)) {
+ 		return base, req, audio
+ 	}
+ 	filter := requestAccessFilter(r)
+@@ -396,6 +400,9 @@ func (h *PlaybackHandler) lowerBufferedVersion(r *http.Request, req playback.Sta
+ 		if descriptor.BitrateKbps <= 0 || descriptor.BitrateKbps > budget || !catalog.FileAllowedByAccess(candidate, filter) {
+ 			continue
+ 		}
++		if policy.MediaBudget() > 0 && (candidate.EditionKey != base.EditionKey || candidate.MediaFolderID != base.MediaFolderID || policy.RestrictsCopy(candidate)) {
++			continue
++		}
+ 		keepsRange := isHDRRangeV3(descriptor.DynamicRange) == isHDRRangeV3(source.DynamicRange)
+ 		fitting = append(fitting, fittingVersion{file: candidate, keepsRange: keepsRange, bitrate: descriptor.BitrateKbps})
+ 	}
 diff --git a/internal/api/handlers/playback_engine.go b/internal/api/handlers/playback_engine.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..7f4b7c129f9c2458a407db5669cfae1554286ca5
+index 0000000000000000000000000000000000000000..0defa0bfa353eccb90208d1023882f2193b43422
 --- /dev/null
 +++ b/internal/api/handlers/playback_engine.go
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,165 @@
 +package handlers
 +
 +import (
@@ -1414,12 +1785,22 @@ index 0000000000000000000000000000000000000000..7f4b7c129f9c2458a407db5669cfae15
 +	f := engine.Normalize(user, device, form, platform, string(streamlocation.FromContext(ctx)))
 +	return p.ApplyEngine(c, f), nil
 +}
++
++func (h *PlaybackHandler) PlaybackOptions(ctx context.Context, q engine.Lookup) (engine.Options, error) {
++	store, ok := h.PolicyReader.(interface {
++		PlaybackOptions(context.Context, engine.Lookup) (engine.Options, error)
++	})
++	if !ok {
++		return engine.Options{}, errNoEngine
++	}
++	return store.PlaybackOptions(ctx, q)
++}
 diff --git a/internal/api/handlers/playback_engine_test.go b/internal/api/handlers/playback_engine_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..36e18b99f7810757a7c9952635ee6e7893024d95
+index 0000000000000000000000000000000000000000..8c63dddba5c824618a44636a0971768d140ab099
 --- /dev/null
 +++ b/internal/api/handlers/playback_engine_test.go
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,189 @@
 +package handlers
 +
 +import (
@@ -1459,6 +1840,7 @@ index 0000000000000000000000000000000000000000..36e18b99f7810757a7c9952635ee6e78
 +	device := directconn.DeviceDirect{Policy: "automatic", APIReady: true, ConnectionKey: "direct:path-1", PathGeneration: 3}
 +	f := newDirectStartV3(t, &directStateV3{enrolled: true, device: device}, 1)
 +	reader := testEngine(engine.Network, "disabled")
++	reader.config.Objects[0].Settings = append(reader.config.Objects[0].Settings, engine.Value{Key: engine.Bitrate, Mode: "limit", Kbps: 80000})
 +	f.handler.PolicyReader = reader
 +	f.planner.proxyLostAfter = 2
 +	response, err := f.handler.StartPlaybackV2(newAuthorizedPlaybackContext(), f.caller, f.request)
@@ -1472,7 +1854,7 @@ index 0000000000000000000000000000000000000000..36e18b99f7810757a7c9952635ee6e78
 +		t.Fatal(err)
 +	}
 +	p := record.PolicyDecision.Policy
-+	if reader.count != 1 || reader.reads != 1 || p.Network != "disabled" || p.Engine.Trace.Generation != 4 || p.Engine.Trace.Winners[0].Name != "Fixture" {
++	if record.PolicyDecision.PolicyCapKbps != 80000 || reader.count != 1 || reader.reads != 1 || p.Network != "disabled" || p.Engine.Trace.Generation != 4 || p.Engine.Trace.Winners[0].Name != "Fixture" {
 +		t.Fatalf("%d/%d %+v", reader.count, reader.reads, p)
 +	}
 +}
@@ -1517,6 +1899,7 @@ index 0000000000000000000000000000000000000000..36e18b99f7810757a7c9952635ee6e78
 +}
 +func TestEngineReceiverAdvice(t *testing.T) {
 +	reader := testEngine(engine.Network, "disabled")
++	reader.config.Objects[0].Settings = append(reader.config.Objects[0].Settings, engine.Value{Key: engine.Bitrate, Mode: "limit", Kbps: 80000})
 +	reader.policy = playback.AdminPolicy{Registered: true, PolicyRule: playback.PolicyRule{Network: "automatic"}}
 +	reader.config.Scopes[0].Scope = engine.Scope{Account: 7, Device: "screen"}
 +	registry := &policyDevices{entries: []userstore.DeviceEntry{{DeviceID: "screen"}}}
@@ -1556,11 +1939,70 @@ index 0000000000000000000000000000000000000000..36e18b99f7810757a7c9952635ee6e78
 +		}
 +	}
 +}
++
++func TestEngineBudgetSelection(t *testing.T) {
++	h, source, alt, req := policyMultiVersionFixture(t)
++	reader := testEngine(engine.Bitrate, "limit")
++	reader.config.Objects[0].Settings[0].Kbps = 5000
++	h.PolicyReader = reader
++	alt.Bitrate, alt.VideoTracks[0].Bitrate = 4000, 3750
++	res, err := h.startPlaybackV2ForTest(t, req)
++	if err != nil || res.PlaybackPlan == nil {
++		t.Fatalf("%v %+v", err, res.Terminal)
++	}
++	rec, err := h.PlanStoreV3.GetAttempt(t.Context(), res.SessionID)
++	if err != nil || rec.EffectiveMediaFileID != alt.ID || !rec.PolicyDecision.VideoCopied {
++		t.Fatalf("alternate %v %+v", err, rec)
++	}
++	d := rec.PolicyDecision
++	if d.PolicyCapKbps != 5000 || d.EffectiveCapKbps != 5000 || d.ServerCapKbps != 0 {
++		t.Fatal(d)
++	}
++	if err := reader.config.Apply(engine.Edit{Action: "unlink_delete", ID: "o"}); err != nil {
++		t.Fatal(err)
++	}
++	if d.Policy.Engine.Trace.Winners[0].Name != "Fixture" || engine.Resolve(reader.config, engine.Facts{}).Get(engine.Bitrate).Kbps != 0 {
++		t.Fatal("unpinned")
++	}
++	r := httptest.NewRequest("GET", "/", nil)
++	r = r.WithContext(context.WithValue(r.Context(), policyKey{}, &d))
++	for _, kind := range []playback.DeliveryV3{playback.DeliveryOriginalHTTPV3, playback.DeliveryRemuxProgressiveV3, playback.DeliveryRemuxHLSV3} {
++		result := playback.PlannerResultV3{Plan: &playback.PlanV3{Delivery: kind}, PlayMethod: playback.PlayDirect}
++		if _, failure := h.prepareTransportWithPolicyAndExclusionsV3(r, nil, source, result, mediaAuthModeV3{}, config.PlaybackRoutingPolicy{}, nil); failure == nil || !strings.Contains(failure.message, "policy") {
++			t.Fatal("unsafe grant", kind)
++		}
++	}
++}
++
++func TestEngineBudgetAfterDelete(t *testing.T) {
++	reader := testEngine(engine.Bitrate, "limit")
++	reader.config.Objects[0].Settings[0].Kbps = 50000
++	f := newVersionChangeFixtureV3(t, func(f *versionChangeFixtureV3) {
++		f.handler.PolicyReader = reader
++		f.startRequest.SubtitleTrackID, f.startRequest.SubtitleTrackIndex = "", nil
++	})
++	if err := reader.config.Apply(engine.Edit{Action: "unlink_delete", ID: "o"}); err != nil {
++		t.Fatal(err)
++	}
++	next := f.replan(t, f.started, "policy-quality", playback.ReplanOperationQualityChangeV3, "original", f.started.PlaybackPlan.SelectedTracks)
++	record, err := f.handler.PlanStoreV3.GetAttempt(t.Context(), next.SessionID)
++	if err != nil || record.PolicyDecision.PolicyCapKbps != 50000 || record.PolicyDecision.EffectiveCapKbps != 50000 || reader.count != 1 {
++		t.Fatal("replan did not retain the original budget", err, reader.count)
++	}
++}
 diff --git a/internal/api/handlers/playback_policy.go b/internal/api/handlers/playback_policy.go
-index 67b8f1b7a94c6b98fe398183fc983ef29babb8a0..d303f2374f28b36296acec8f4dc11431d5caa62d 100644
+index 67b8f1b7a94c6b98fe398183fc983ef29babb8a0..a170dc2ae584f8ce6ab4129e52865a901c337442 100644
 --- a/internal/api/handlers/playback_policy.go
 +++ b/internal/api/handlers/playback_policy.go
-@@ -16,6 +16,13 @@ type PolicyReader interface {
+@@ -6,6 +6,7 @@ import (
+ 	"strings"
+ 
+ 	apimw "github.com/Silo-Server/silo-server/internal/api/middleware"
++	"github.com/Silo-Server/silo-server/internal/models"
+ 	"github.com/Silo-Server/silo-server/internal/playback"
+ )
+ 
+@@ -16,6 +17,13 @@ type PolicyReader interface {
  }
  
  func (h *PlaybackHandler) ViewerPlaybackPolicy(ctx context.Context, device string) (playback.AdminPolicy, error) {
@@ -1574,7 +2016,7 @@ index 67b8f1b7a94c6b98fe398183fc983ef29babb8a0..d303f2374f28b36296acec8f4dc11431
  	if h.PolicyReader == nil {
  		return playback.AdminPolicy{}, nil
  	}
-@@ -53,7 +60,7 @@ func policyDecision(ctx context.Context) *playback.PolicyDecision {
+@@ -53,7 +61,7 @@ func policyDecision(ctx context.Context) *playback.PolicyDecision {
  	return d
  }
  
@@ -1583,7 +2025,7 @@ index 67b8f1b7a94c6b98fe398183fc983ef29babb8a0..d303f2374f28b36296acec8f4dc11431
  	retry := keyRetryFromContext(r.Context())
  	if retry == nil {
  		retry = &keyRetryV3{}
-@@ -68,10 +75,14 @@ func (h *PlaybackHandler) startPolicy(r *http.Request, req playback.StartRequest
+@@ -68,19 +76,23 @@ func (h *PlaybackHandler) startPolicy(r *http.Request, req playback.StartRequest
  			// device identity. Never infer the receiver from a sender's login.
  			p, err = h.PolicyReader.PlaybackPolicy(ctx, apimw.GetUserID(ctx), "", "")
  		} else {
@@ -1600,8 +2042,63 @@ index 67b8f1b7a94c6b98fe398183fc983ef29babb8a0..d303f2374f28b36296acec8f4dc11431
  		}
  		p = p.Active()
  		retry.policy = &p
+ 	}
+-	d := &playback.PolicyDecision{Policy: *retry.policy, Operation: "start", RawEstimateKbps: intOrZeroHandlerV3(req.BandwidthEstimateKbps), RawSource: req.BandwidthEstimateSource, ObservedKbps: intOrZeroHandlerV3(req.ObservedThroughputKbps)}
++	d := &playback.PolicyDecision{Policy: retry.policy.WithBudget(intOrZeroHandlerV3(req.BandwidthCapKbps), serverBitrateCapV3(r.Context())), Operation: "start", RawEstimateKbps: intOrZeroHandlerV3(req.BandwidthEstimateKbps), RawSource: req.BandwidthEstimateSource, ObservedKbps: intOrZeroHandlerV3(req.ObservedThroughputKbps)}
+ 	return r.WithContext(context.WithValue(r.Context(), policyKey{}, d)), nil
+ }
+ 
+-func policyRecord(ctx context.Context, rec *playback.AttemptRecordV3) {
++func policyRecord(ctx context.Context, rec *playback.AttemptRecordV3, file *models.MediaFile) {
+ 	d := *policyDecision(ctx)
+ 	req, plan, recipe := rec.NormalizedRequest, rec.CurrentPlan, rec.FrozenRecipe
+ 	d.ViewerCapKbps, d.ServerCapKbps = intOrZeroHandlerV3(req.BandwidthCapKbps), rec.ServerBitrateCapKbps
+@@ -94,6 +106,20 @@ func policyRecord(ctx context.Context, rec *playback.AttemptRecordV3) {
+ 	d.Decision, d.Delivery = plan.DecisionReason, string(plan.Delivery)
+ 	d.VideoCopied = d.SourceCodec != "" && (recipe.PlayMethod == playback.PlayDirect || playback.ResolvePlannedOutputV3(plan, recipe.PlayMethod, recipe.SourceVideoCodec, recipe.TargetVideoCodec, "").ClearsVideoTarget)
+ 	d.Adaptation = strings.Join(recipe.AdaptationReasons, ", ")
++	d.PolicyCapKbps = d.Policy.PolicyCap()
++	if d.PolicyCapKbps > 0 {
++		d.EffectiveCapKbps = d.Policy.MediaBudget()
++		switch {
++		case d.ViewerCapKbps == d.EffectiveCapKbps && d.ViewerCapKbps < d.PolicyCapKbps:
++			d.BudgetReason = "viewer"
++		case d.ServerCapKbps == d.EffectiveCapKbps && d.ServerCapKbps < d.PolicyCapKbps:
++			d.BudgetReason = "server"
++		case recipe.PlayMethod == playback.PlayTranscode && file != nil && !playback.FitsMediaBudget(file.Bitrate, file.VideoTracks, file.AudioTracks, d.PolicyCapKbps):
++			d.BudgetReason = "policy_encode"
++		default:
++			d.BudgetReason = "policy"
++		}
++	}
+ 	d.DescribeDecoder(plan.Source, req)
+ 	rec.PolicyDecision = d
+ }
+diff --git a/internal/api/handlers/playback_transcode_rehome.go b/internal/api/handlers/playback_transcode_rehome.go
+index 4ee0ad71558fd2cd230dc41153dfafe31732e59f..dc4e7ece387a2fecbd46fac03447f1f8f435cf40 100644
+--- a/internal/api/handlers/playback_transcode_rehome.go
++++ b/internal/api/handlers/playback_transcode_rehome.go
+@@ -770,6 +770,18 @@ func (h *PlaybackHandler) rehomeSourceFileV3(ctx context.Context, card playback.
+ 	if current == nil || current.FilePath != card.InputPath || current.MissingSince != nil {
+ 		return nil, fmt.Errorf("%w: the catalog no longer lists the recipe's file", nodesource.ErrSourceGone)
+ 	}
++	if h.PlanStoreV3 != nil && card.TargetCodecVideo == "copy" {
++		attempt, lookupErr := h.PlanStoreV3.GetAttempt(ctx, card.SessionID)
++		if lookupErr != nil && !errors.Is(lookupErr, playback.ErrSessionNotFound) {
++			return nil, lookupErr
++		}
++		if attempt != nil && attempt.PolicyDecision.Policy.PolicyCap() > 0 {
++			d := attempt.PolicyDecision
++			if !d.Policy.WithBudget(d.ViewerCapKbps, d.ServerCapKbps).AllowsDelivery(current, playback.PlannerResultV3{Plan: &attempt.CurrentPlan, PlayMethod: playback.PlayRemux, TranscodeAudio: playback.TranscodesAudio(card.TargetCodecAudio), TargetAudioChannels: card.TargetAudioChannels, TargetAudioBitrateKbps: card.TargetAudioBitrateKbps}) {
++				return nil, fmt.Errorf("%w: copy exceeds the playback budget", nodesource.ErrSourceGone)
++			}
++		}
++	}
+ 	return current, nil
+ }
+ 
 diff --git a/internal/api/handlers/playback_v3.go b/internal/api/handlers/playback_v3.go
-index 904ee4e09e843bf2a1590c0f38c81ceb060888cd..f91e0f184202d5d9a59991e60f83997277bd0a48 100644
+index 904ee4e09e843bf2a1590c0f38c81ceb060888cd..2766d15a7e9d19d3953b13df8aeb1f99a6e76b2d 100644
 --- a/internal/api/handlers/playback_v3.go
 +++ b/internal/api/handlers/playback_v3.go
 @@ -2287,3 +2287,3 @@ func (h *PlaybackHandler) planStartV3(r *http.Request, p planningV3, req playbac
@@ -1631,6 +2128,11 @@ index 904ee4e09e843bf2a1590c0f38c81ceb060888cd..f91e0f184202d5d9a59991e60f839972
 -	r, err = h.startPolicy(r, req)
 +	r, err = h.startPolicy(r, req, !requestedFile.IsAudioOnly())
  	if err != nil {
+@@ -3072,3 +3082,3 @@ func (h *PlaybackHandler) startPlannedPlaybackV3(r *http.Request, userID int, pr
+ 	record.PlanAttribution = playback.StartPlanAttribution(&startEntry)
+-	policyRecord(r.Context(), &record)
++	policyRecord(r.Context(), &record, effectiveFile)
+ 	if err := h.updateV3SessionState(r.Context(), session, effectiveFile, result, transport, mode); err != nil {
 @@ -3749,2 +3759,6 @@ func (h *PlaybackHandler) prepareTransportTimelineV3(ctx context.Context, sessio
  
 +	if !policyDecision(ctx).Policy.AllowsDelivery(file, result) {
@@ -1638,11 +2140,34 @@ index 904ee4e09e843bf2a1590c0f38c81ceb060888cd..f91e0f184202d5d9a59991e60f839972
 +	}
 +
  	requested := result.Plan.Timeline.SourceStartSeconds
+@@ -6872,3 +6886,7 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 		start.LearnedLimit = req.LearnedLimit
+-		start.BandwidthCapKbps = copyOptionalIntV3(req.BandwidthCapKbps)
++		// A failure retry or track change can omit the current viewer cap.
++		// Only explicit quality intent may lift that pinned bound.
++		if d.Policy.PolicyCap() == 0 || qualityChange || start.BandwidthCapKbps == nil || (req.BandwidthCapKbps != nil && *req.BandwidthCapKbps > 0 && *req.BandwidthCapKbps < *start.BandwidthCapKbps) {
++			start.BandwidthCapKbps = copyOptionalIntV3(req.BandwidthCapKbps)
++		}
+ 		start.Capabilities = req.Capabilities
+@@ -6890,2 +6908,3 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 	}
++	d.Policy = d.Policy.WithBudget(intOrZeroHandlerV3(start.BandwidthCapKbps), record.ServerBitrateCapKbps)
+ 	start.ClientFeatures = withoutFailedSubtitleRoutesV3(start.ClientFeatures, record.NormalizedRequest.ClientFeatures, req.Failure.Classification)
+@@ -7456,3 +7475,3 @@ func (h *PlaybackHandler) executeReplanV3(r *http.Request, record *playback.Atte
+ 	updated.EffectiveMediaFileID = effectiveFile.ID
+-	policyRecord(r.Context(), &updated)
++	policyRecord(r.Context(), &updated, effectiveFile)
+ 	updated.ExpiresAt = time.Now().Add(playback.MaxTokenTTL)
+@@ -8988,3 +9007,3 @@ func (h *PlaybackHandler) persistTerminalStartDecisionV3(ctx context.Context, us
+ 	}
+-	policyRecord(ctx, &record)
++	policyRecord(ctx, &record, nil)
+ 	if err := h.PlanStoreV3.SaveAttempt(ctx, record); err == nil {
 diff --git a/internal/api/handlers/stream.go b/internal/api/handlers/stream.go
-index dc0d73196b745f534dd1f41dc977187294cceee0..504bca1756a9f39626095d31547a65ed7377814a 100644
+index dc0d73196b745f534dd1f41dc977187294cceee0..b2f83884b75afad3af0163f09ae87637d1862425 100644
 --- a/internal/api/handlers/stream.go
 +++ b/internal/api/handlers/stream.go
-@@ -192,6 +192,19 @@ func (h *StreamHandler) HandleStream(w http.ResponseWriter, r *http.Request) {
+@@ -192,6 +192,21 @@ func (h *StreamHandler) HandleStream(w http.ResponseWriter, r *http.Request) {
  		writeError(w, http.StatusNotFound, "not_found", "Media file not found")
  		return
  	}
@@ -1654,7 +2179,9 @@ index dc0d73196b745f534dd1f41dc977187294cceee0..504bca1756a9f39626095d31547a65ed
 +			writeError(w, http.StatusServiceUnavailable, "internal_error", "Playback policy unavailable")
 +			return
 +		}
-+		if attempt != nil && attempt.PolicyDecision.Policy.RestrictsCopy(file) {
++		if attempt != nil && !attempt.PolicyDecision.Policy.WithBudget(attempt.PolicyDecision.ViewerCapKbps, attempt.ServerBitrateCapKbps).AllowsDelivery(file, playback.PlannerResultV3{
++			Plan: &attempt.CurrentPlan, PlayMethod: session.PlayMethod, TranscodeAudio: session.TranscodeAudio, TargetAudioChannels: session.TargetAudioChannels, TargetAudioBitrateKbps: session.TargetAudioBitrateKbps,
++		}) {
 +			writeError(w, http.StatusConflict, "conflict", "Playback policy prohibits this video copy")
 +			return
 +		}
@@ -1664,16 +2191,18 @@ index dc0d73196b745f534dd1f41dc977187294cceee0..504bca1756a9f39626095d31547a65ed
  			h.abortPlaybackSession(r.Context(), session)
 diff --git a/internal/apiv2/admin_playback_engine.go b/internal/apiv2/admin_playback_engine.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..4e13a4a8343fa7fefb260da2234caca071be8c44
+index 0000000000000000000000000000000000000000..dece63b14d12a62b8acd9fc475e158f07d32fd96
 --- /dev/null
 +++ b/internal/apiv2/admin_playback_engine.go
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,181 @@
 +package apiv2
 +
 +import (
 +	"context"
++	"encoding/json"
 +	"errors"
 +	"net/http"
++	"slices"
 +	"strconv"
 +
 +	"github.com/Silo-Server/silo-server/internal/api/handlers"
@@ -1690,18 +2219,41 @@ index 0000000000000000000000000000000000000000..4e13a4a8343fa7fefb260da2234caca0
 +type EngineOutput struct{ Body EngineState }
 +type EngineState struct {
 +	Config    engine.Config     `json:"config"`
++	Choices   engine.Choices    `json:"choices,omitempty"`
 +	Templates []engine.Template `json:"templates"`
 +}
 +type EngineWrite struct {
 +	RawBody []byte
 +	Body    engine.Edit
 +}
++type PlaybackOptionsInput struct{ Body engine.Lookup }
++type PlaybackOptionsOutput struct{ Body engine.Options }
 +type CoverageInput struct {
 +	Offset int `query:"offset" minimum:"0" maximum:"1000000"`
 +}
 +type CoverageOutput struct{ Body handlers.EngineCoverage }
 +type EngineResultInput struct {
 +	Attempt string `query:"attempt" required:"true" minLength:"1" maxLength:"256"`
++}
++
++// The original API promises at most five settings per object. Only a
++// fully configured receiver needs all six. Keep the original five in
++// place and carry its typed stream limit in an optional property.
++func engineResponse(c engine.Config) EngineState {
++	c.Objects = slices.Clone(c.Objects)
++	for i, o := range c.Objects {
++		if len(o.Settings) <= 5 {
++			continue
++		}
++		for j, v := range o.Settings {
++			if v.Key == engine.Bitrate {
++				c.Objects[i].Additional = &v
++				c.Objects[i].Settings = slices.Delete(slices.Clone(o.Settings), j, j+1)
++				break
++			}
++		}
++	}
++	return EngineState{Config: c, Templates: engine.Templates(), Choices: engine.FilterChoices()}
 +}
 +
 +func registerPlaybackEngine(reg *Registry) {
@@ -1722,7 +2274,7 @@ index 0000000000000000000000000000000000000000..4e13a4a8343fa7fefb260da2234caca0
 +		case err != nil:
 +			return nil, serviceProblem(err)
 +		}
-+		return &EngineOutput{Body: EngineState{config, engine.Templates()}}, nil
++		return &EngineOutput{Body: engineResponse(config)}, nil
 +	}
 +	Register(reg, op(http.MethodGet, "", "getPlaybackEngine", "Read the engine switch, templates, policy objects and ordered scopes."), func(ctx context.Context, _ *struct{}) (*EngineOutput, error) { return read(ctx, nil) })
 +	put := op(http.MethodPut, "", "editPlaybackEngine", "Commit one edit at the current generation. Reload after a successful toggle.")
@@ -1731,6 +2283,39 @@ index 0000000000000000000000000000000000000000..4e13a4a8343fa7fefb260da2234caca0
 +	Register(reg, put, func(ctx context.Context, in *EngineWrite) (*EngineOutput, error) {
 +		if err := settingscontract.RejectDuplicateKeys(in.RawBody); err != nil {
 +			return nil, validationProblem("body", "invalid", "Use unique fields.")
++		}
++		if in.Body.Action == "unlink_delete" || in.Body.Action == "delete" {
++			var fields map[string]json.RawMessage
++			if json.Unmarshal(in.RawBody, &fields) != nil || len(fields) != 3 || in.Body.ID == "" || fields["id"] == nil || fields["generation"] == nil || fields["action"] == nil {
++				return nil, validationProblem("body", "invalid", "Provide only action, generation and policy ID.")
++			}
++			if in.Body.Action == "unlink_delete" {
++				// Authorize affected receiver scopes against the same generation.
++				// EditEngine locks and checks again before deriving the actual removal.
++				state, err := read(ctx, nil)
++				if err != nil {
++					return nil, err
++				}
++				if state.Body.Config.Generation != in.Body.Generation {
++					return nil, NewProblem(TypeConflict, "Playback policy changed. Reload before editing.")
++				}
++				checked := map[int]bool{}
++				for _, b := range state.Body.Config.Scopes {
++					account := b.Scope.Account
++					if account == 0 || checked[account] {
++						continue
++					}
++					for _, l := range b.Links {
++						if l.Object == in.Body.ID {
++							if _, p := reg.adminTargetAccount(ctx, ID(strconv.Itoa(account)), true); p != nil && p.Status != http.StatusNotFound {
++								return nil, p
++							}
++							checked[account] = true
++							break
++						}
++					}
++				}
++			}
 +		}
 +		if b := in.Body.Branch; b != nil && b.Scope.Device != "" && (len(b.Links) > 0 || b.Blocked) {
 +			if reg.deps.AdminDevices == nil {
@@ -1749,6 +2334,21 @@ index 0000000000000000000000000000000000000000..4e13a4a8343fa7fefb260da2234caca0
 +			}
 +		}
 +		return read(ctx, &in.Body)
++	})
++	lookup := op(http.MethodPost, "/options", "lookupPlaybackConditions", "Search accounts or registered receivers and resolve saved condition values.")
++	lookup.RetrySafety = RetrySafetyNaturalIdempotent
++	Register(reg, lookup, func(ctx context.Context, in *PlaybackOptionsInput) (*PlaybackOptionsOutput, error) {
++		svc, ok := reg.deps.Playback.(interface {
++			PlaybackOptions(context.Context, engine.Lookup) (engine.Options, error)
++		})
++		if !ok {
++			return nil, unavailable("playback engine")
++		}
++		options, err := svc.PlaybackOptions(ctx, in.Body)
++		if err != nil {
++			return nil, serviceProblem(err)
++		}
++		return &PlaybackOptionsOutput{options}, nil
 +	})
 +	Register(reg, op(http.MethodGet, "/coverage", "getPlaybackCoverage", "Compare up to 50 existing receiver policies with current decisions."), func(ctx context.Context, in *CoverageInput) (*CoverageOutput, error) {
 +		svc, ok := reg.deps.Playback.(engineService)
@@ -1778,14 +2378,15 @@ index 0000000000000000000000000000000000000000..4e13a4a8343fa7fefb260da2234caca0
 +}
 diff --git a/internal/apiv2/admin_playback_engine_test.go b/internal/apiv2/admin_playback_engine_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..801b39e4b7745d3dc2f9d818efd752a036b4af1b
+index 0000000000000000000000000000000000000000..70ce93e213b9c9f6f58e10277b751c030e9932e1
 --- /dev/null
 +++ b/internal/apiv2/admin_playback_engine_test.go
-@@ -0,0 +1,75 @@
+@@ -0,0 +1,127 @@
 +package apiv2
 +
 +import (
 +	"context"
++	"encoding/json"
 +	"net/http"
 +	"testing"
 +
@@ -1835,6 +2436,18 @@ index 0000000000000000000000000000000000000000..801b39e4b7745d3dc2f9d818efd752a0
 +			t.Fatalf("%s %d %s", suffix, res.Code, res.Body.String())
 +		}
 +	}
++	lookup := `{"field":"receiver","selected":["1:same"]}`
++	requireProblem(t, do(t, h, http.MethodPost, path+"/options", lookup, bearer(memberToken)), TypePermissionDenied)
++	if r := do(t, h, http.MethodPost, path+"/options", lookup, bearer(adminToken)); r.Code != 200 {
++		t.Fatal(r.Code, r.Body.String())
++	}
++	requireProblem(t, do(t, h, http.MethodPut, path, `{"generation":0,"action":"unlink_delete","id":"x"}`, bearer(memberToken)), TypePermissionDenied)
++	for _, value := range []string{`"kbps":0`, `"kbps":1000001`, `"kbps":1.5`, `"kbps":"5000"`, `"kbps":5000,"kbps":100`} {
++		body := `{"generation":0,"action":"object","object":{"name":"Invalid","enabled":false,"settings":[{"key":"max_playback_bitrate","mode":"limit",` + value + `}]}}`
++		if res := do(t, h, http.MethodPut, path, body, bearer(adminToken)); res.Code != 422 && res.Code != 400 {
++			t.Fatal(res.Code, res.Body.String())
++		}
++	}
 +	save := `{"generation":0,"action":"object","object":{"name":"Phone","enabled":false,"settings":[{"key":"dimensions","mode":"720p"}]}}`
 +	requireProblem(t, do(t, h, http.MethodPut, path, save, bearer(memberToken)), TypePermissionDenied)
 +	for _, bad := range []string{
@@ -1857,6 +2470,45 @@ index 0000000000000000000000000000000000000000..801b39e4b7745d3dc2f9d818efd752a0
 +	}
 +	requireProblem(t, do(t, h, http.MethodPut, path, save, bearer(adminToken)), TypeConflict)
 +}
++
++func (*engineFixture) PlaybackOptions(context.Context, engine.Lookup) (engine.Options, error) {
++	return engine.Options{Rows: []engine.Option{}, Selected: []engine.Option{}}, nil
++}
++
++func TestEngineAllSettingsRoundTrip(t *testing.T) {
++	deps, _, _, _ := adminHouseholdDeps()
++	f := &engineFixture{}
++	deps.Playback = f
++	h := NewHandler(deps)
++	path := Prefix + "/admin/playback-policy/engine"
++	const settings = `[{"key":"network","mode":"automatic"},{"key":"decoder","mode":"reported"},{"key":"level","mode":"override","kbps":80000},{"key":"vc1","mode":"enabled"},{"key":"dimensions","mode":"1080p"}]`
++	const save = `{"generation":0,"action":"object","object":{"name":"Receiver","enabled":false,"settings":` + settings + `,"additional_setting":`
++	for _, bad := range []string{`{"key":"network","mode":"automatic"}`, `{"key":"max_playback_bitrate","mode":"limit","kbps":99}`} {
++		r := do(t, h, http.MethodPut, path, save+bad+"}}", bearer(adminToken))
++		if r.Code != 422 && r.Code != 400 {
++			t.Fatal(r.Code, r.Body.String())
++		}
++	}
++	for _, m := range []string{http.MethodPut, http.MethodGet} {
++		body := ""
++		if m == http.MethodPut {
++			body = save + `{"key":"max_playback_bitrate","mode":"limit","kbps":2501}}}`
++		}
++		r := do(t, h, m, path, body, bearer(adminToken))
++		var state EngineState
++		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &state) != nil || len(state.Config.Objects) != 1 {
++			t.Fatal(m, r.Code, r.Body.String())
++		}
++		o := state.Config.Objects[0]
++		if len(o.Settings) != 5 || o.Additional == nil || o.Additional.Key != engine.Bitrate || o.Additional.Kbps != 2501 {
++			t.Fatal(o)
++		}
++		stored := f.state.Objects[0]
++		if len(stored.Settings) != 6 || stored.Additional != nil || stored.Settings[5] != *o.Additional || f.state.Generation != 1 {
++			t.Fatal(stored)
++		}
++	}
++}
 diff --git a/internal/apiv2/admin_playback_policy.go b/internal/apiv2/admin_playback_policy.go
 index 05c4d453450a6282e90c9ba11fa4773cd828cf65..022a70d5131f1846af501e2b327ed93de0cfe66c 100644
 --- a/internal/apiv2/admin_playback_policy.go
@@ -1870,10 +2522,10 @@ index 05c4d453450a6282e90c9ba11fa4773cd828cf65..022a70d5131f1846af501e2b327ed93d
  		return Operation{Operation: humaOp(method, Prefix+"/admin/playback-policy"+path, id, "admin", summary), Class: ClassActingAdmin, ServiceBacked: true}
  	}
 diff --git a/internal/apiv2/schema_names.go b/internal/apiv2/schema_names.go
-index 7a5f3015d24767f1db8a86de08472492661f8b85..32ab220b19bf9ca296952ba5257dae28c354e033 100644
+index 7a5f3015d24767f1db8a86de08472492661f8b85..b266fa27b6c84b56a9cd4d03b2b37b7cff7f51f8 100644
 --- a/internal/apiv2/schema_names.go
 +++ b/internal/apiv2/schema_names.go
-@@ -8,12 +8,28 @@ import (
+@@ -8,12 +8,32 @@ import (
  	"github.com/Silo-Server/silo-server/internal/diagnostics"
  	"github.com/Silo-Server/silo-server/internal/nodesource"
  	"github.com/Silo-Server/silo-server/internal/onboarding"
@@ -1884,6 +2536,10 @@ index 7a5f3015d24767f1db8a86de08472492661f8b85..32ab220b19bf9ca296952ba5257dae28
  // Domain-owned documents have explicit product names in the native contract.
  // These names are API identifiers, independent of their Go package spelling.
  var domainSchemaNames = map[reflect.Type]string{
++	reflect.TypeFor[engine.Lookup]():    "PlaybackEngineLookup",
++	reflect.TypeFor[engine.Option]():    "PlaybackEngineOption",
++	reflect.TypeFor[engine.Options]():   "PlaybackEngineOptions",
++	reflect.TypeFor[engine.Choices]():   "PlaybackEngineChoices",
 +	reflect.TypeFor[engine.Facts]():     "PlaybackEngineFacts",
 +	reflect.TypeFor[engine.Reason]():    "PlaybackEngineReason",
 +	reflect.TypeFor[engine.Winner]():    "PlaybackEngineWinner",
@@ -1943,36 +2599,56 @@ index 563d527d19c73b35c7afb3151814568bbe0928a5..a3bcc2f60eb5609866dd748d09ab6870
 +	playback_engine playback_engine_edits playback_policy_revisions
  	abs_bookmarks abs_ereader_devices abs_hidden_continue_series access_groups admin_dashboard_layouts admin_playback_history ai_usage_daily anime_ids
 diff --git a/internal/jellycompat/handlers_playback.go b/internal/jellycompat/handlers_playback.go
-index c6b97d298be25b29c9cb324912e36fdbcae9dc43..5c5e76c83aaa8642e68f14c8c97e0072a08081b6 100644
+index c6b97d298be25b29c9cb324912e36fdbcae9dc43..6b470961e62b46980102318d26e862ba13aee2fb 100644
 --- a/internal/jellycompat/handlers_playback.go
 +++ b/internal/jellycompat/handlers_playback.go
 @@ -51,2 +51,3 @@ import (
  	"github.com/Silo-Server/silo-server/internal/playback"
 +	"github.com/Silo-Server/silo-server/internal/playback/engine"
  	"github.com/Silo-Server/silo-server/internal/streamlocation"
-@@ -375,2 +376,3 @@ type PlaybackWatchStopConfirmer interface {
+@@ -82,2 +83,3 @@ type playbackInfoRequest struct {
+ 	episode                             bool
++	engineBudget                        bool
+ 	streamLocation                      string
+@@ -375,2 +377,3 @@ type PlaybackWatchStopConfirmer interface {
  type PlaybackHandler struct {
 +	engineState    func(context.Context, bool) (engine.Config, error)
  	cfg            *config.Config
-@@ -2669,2 +2671,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
+@@ -2669,2 +2672,7 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
  	}
-+	allowed, err := h.versionAllowed(r.Context(), session.StreamAppUserID)
++	allowed, err := h.versionAllowed(r.Context(), session.StreamAppUserID, &req)
 +	if err != nil {
 +		writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", errEngineUnavailable.Error())
 +		return
 +	}
  	unreadableSkipped := false
-@@ -2686,3 +2693,3 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
+@@ -2686,3 +2694,3 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
  		// it here would hand the client a source that fails in its player.
 -		if version.Unreadable {
 +		if version.Unreadable || !allowed(version) {
  			unreadableSkipped = true
+@@ -2868,2 +2876,3 @@ func (h *PlaybackHandler) HandlePlaybackInfo(w http.ResponseWriter, r *http.Requ
+ 		uncapped.serverBitrateCapKbps = 0
++		uncapped.engineBudget = false
+ 		// A tone-map lookup this check is the first to need can fail for a
+@@ -3097,2 +3106,5 @@ func (h *PlaybackHandler) buildPlaybackSource(
+ 	bitrateRequiresEncode := maxBitrate > 0 && (version.Bitrate <= 0 || int64(version.Bitrate)*1000 > maxBitrate)
++	if req.engineBudget && maxBitrate > 0 && !playback.FitsMediaBudget(version.Bitrate, version.VideoTracks, version.AudioTracks, max(int(maxBitrate/1000), 1)) {
++		bitrateRequiresEncode = true
++	}
+ 	targetAudioChannels := 2
+@@ -3146,2 +3158,5 @@ func (h *PlaybackHandler) buildPlaybackSource(
+ 	}
++	if req.engineBudget {
++		planner.base.EngineBudgetKbps = max(int(maxBitrate/1000), 1)
++	}
+ 	defaultIndex := defaultAudioStreamIndex(version)
 diff --git a/internal/jellycompat/playback_engine.go b/internal/jellycompat/playback_engine.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..0370d8fe0d9f512dae0e77eedfecc49b93a1c40f
+index 0000000000000000000000000000000000000000..0003b782ec218488af225dcfce27fdb5909c48f6
 --- /dev/null
 +++ b/internal/jellycompat/playback_engine.go
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,65 @@
 +package jellycompat
 +
 +import (
@@ -1992,7 +2668,7 @@ index 0000000000000000000000000000000000000000..0370d8fe0d9f512dae0e77eedfecc49b
 +// A compatibility device ID is not a native registered receiver. Resolve
 +// only known facts and pin the admissible sources in the playback session.
 +// This adapter cannot guarantee a bounded encode for a prohibited source.
-+func (h *PlaybackHandler) versionAllowed(ctx context.Context, account int) (func(catalog.FileVersion) bool, error) {
++func (h *PlaybackHandler) versionAllowed(ctx context.Context, account int, req *playbackInfoRequest) (func(catalog.FileVersion) bool, error) {
 +	if h.engineState == nil {
 +		return allowVersion, nil
 +	}
@@ -2004,23 +2680,53 @@ index 0000000000000000000000000000000000000000..0370d8fe0d9f512dae0e77eedfecc49b
 +		return allowVersion, nil
 +	}
 +	p := playback.AdminPolicy{}.ApplyEngine(c, engine.Normalize(account, "", "", "", string(streamlocation.FromContext(ctx))))
++	if cap := p.PolicyCap(); cap > 0 {
++		req.engineBudget = true
++		if req.serverBitrateCapKbps <= 0 || cap < req.serverBitrateCapKbps {
++			req.serverBitrateCapKbps = cap
++		}
++	}
++	// Only the dimension and codec vetoes remove entire versions. Hand
++	// bitrate to the adapter's AAC-aware planner for bounded transcoding.
 +	return func(v catalog.FileVersion) bool {
-+		return !p.RestrictsCopy(&models.MediaFile{VideoTracks: v.VideoTracks, CodecVideo: v.CodecVideo})
++		return !p.RestrictsVideoFormat(&models.MediaFile{VideoTracks: v.VideoTracks, CodecVideo: v.CodecVideo})
 +	}, nil
 +}
 +
 +func allowVersion(catalog.FileVersion) bool { return true }
++
++func (s PlaybackMediaSource) engineAllowsCopy(file *models.MediaFile) bool {
++	return s.EngineBudgetKbps == 0 || file != nil && playback.FitsMediaBudget(file.Bitrate, file.VideoTracks, file.AudioTracks, s.EngineBudgetKbps)
++}
++
++// A caller can construct a manifest URL even when negotiation offered
++// only a static file. Check the pinned route before starting an executor.
++func (s PlaybackMediaSource) engineAllowsHLS() bool {
++	if s.EngineBudgetKbps == 0 {
++		return true
++	}
++	if !s.SupportsTranscoding {
++		return false
++	}
++	if compatHLSCopiesVideo(s) {
++		return !s.TranscodeAudio && playback.FitsMediaBudget(s.Version.Bitrate, s.Version.VideoTracks, s.Version.AudioTracks, s.EngineBudgetKbps)
++	}
++	_, aac := playback.ResolveAACOutputV3(s.TargetAudioChannels, 0)
++	return s.TargetBitrateKbps > 0 && s.TargetBitrateKbps <= s.EngineBudgetKbps-aac
++}
 diff --git a/internal/jellycompat/playback_engine_test.go b/internal/jellycompat/playback_engine_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..2066d8abb13e5088451830422c997ec85976e368
+index 0000000000000000000000000000000000000000..a2b83763588169be2830cf85adb633a5d717c049
 --- /dev/null
 +++ b/internal/jellycompat/playback_engine_test.go
-@@ -0,0 +1,41 @@
+@@ -0,0 +1,79 @@
 +package jellycompat
 +
 +import (
 +	"context"
++	"encoding/json"
 +	"errors"
++	"github.com/Silo-Server/silo-server/internal/models"
 +	"testing"
 +	"time"
 +
@@ -2031,11 +2737,11 @@ index 0000000000000000000000000000000000000000..2066d8abb13e5088451830422c997ec8
 +func TestEngineCompat(t *testing.T) {
 +	c := engine.Config{Enabled: true, Objects: []engine.Object{{ID: "v", Enabled: true, Settings: []engine.Value{{Key: engine.VC1, Mode: "enabled"}}, Conditions: []engine.Condition{{Field: "account", Include: []string{"5"}}}}}, Scopes: []engine.Branch{{Links: []engine.Link{{Object: "v", ID: "l", Enabled: true, Order: 1}}}}}
 +	h := PlaybackHandler{engineState: func(context.Context, bool) (engine.Config, error) { return c, nil }}
-+	allow, err := h.versionAllowed(t.Context(), 5)
++	allow, err := h.versionAllowed(t.Context(), 5, &playbackInfoRequest{})
 +	if err != nil || allow(catalog.FileVersion{CodecVideo: "wvc1"}) || !allow(catalog.FileVersion{CodecVideo: "h264"}) {
 +		t.Fatal(err)
 +	}
-+	other, err := h.versionAllowed(t.Context(), 6)
++	other, err := h.versionAllowed(t.Context(), 6, &playbackInfoRequest{})
 +	if err != nil || !other(catalog.FileVersion{CodecVideo: "wvc1"}) {
 +		t.Fatal(err)
 +	}
@@ -2057,6 +2763,54 @@ index 0000000000000000000000000000000000000000..2066d8abb13e5088451830422c997ec8
 +		t.Fatal("explicit VC-1 static grant", err)
 +	}
 +}
++
++func TestEngineCompatBudget(t *testing.T) {
++	c := engine.Config{Enabled: true, Objects: []engine.Object{{ID: "v", Enabled: true, Settings: []engine.Value{{Key: engine.Bitrate, Mode: "limit", Kbps: 5000}}}}, Scopes: []engine.Branch{{Links: []engine.Link{{Object: "v", ID: "link", Enabled: true, Order: 1}}}}}
++	h := PlaybackHandler{codec: NewResourceIDCodec(), engineState: func(context.Context, bool) (engine.Config, error) { return c, nil }}
++	req := playbackInfoRequest{serverBitrateCapKbps: 5000}
++	if _, err := h.versionAllowed(t.Context(), 1, &req); err != nil || !req.engineBudget {
++		t.Fatal(err)
++	}
++	version := catalog.FileVersion{FileID: 42, Container: "mkv", CodecVideo: "h264", CodecAudio: "aac", Bitrate: 4900, VideoTracks: []models.VideoTrack{{Codec: "h264", Width: 1920, Height: 1080, Bitrate: 4900}}, AudioTracks: []models.AudioTrack{{Codec: "aac", Channels: 2, Bitrate: 300}}}
++	profile := DeviceProfile{DirectPlayProfiles: []DirectPlayProfile{{Type: "Video", Container: "mkv", VideoCodec: "h264", AudioCodec: "aac"}}, TranscodingProfiles: []TranscodingProfile{{Type: "Video", Container: "ts", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac"}}}
++	source := h.buildPlaybackSource("item", "play", version, profile, req, true)
++	if source.SupportsDirectPlay || source.SupportsDirectStream || !source.engineAllowsHLS() || source.TargetBitrateKbps+192 > 4750 {
++		t.Fatal(source)
++	}
++	data, err := json.Marshal(source)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var frozen PlaybackMediaSource
++	if json.Unmarshal(data, &frozen) != nil || frozen.EngineBudgetKbps != 5000 || frozen.engineAllowsCopy(&models.MediaFile{Bitrate: 5001}) {
++		t.Fatal("lost budget")
++	}
++	frozen.TargetBitrateKbps = 0
++	if frozen.engineAllowsHLS() {
++		t.Fatal("unbounded manifest")
++	}
++	frozen.TargetBitrateKbps = 4900
++	if frozen.engineAllowsHLS() {
++		t.Fatal("AAC not reserved")
++	}
++	frozen.SupportsTranscoding = false
++	frozen.TargetBitrateKbps = 2000
++	if frozen.engineAllowsHLS() {
++		t.Fatal("unoffered manifest")
++	}
++}
+diff --git a/internal/jellycompat/playback_sessions.go b/internal/jellycompat/playback_sessions.go
+index 69bb8014b00c47c49996c6faf5fa40c8817b7c52..bfa77c9dc5d0575cec5cd211007367df86843d9d 100644
+--- a/internal/jellycompat/playback_sessions.go
++++ b/internal/jellycompat/playback_sessions.go
+@@ -115,6 +115,7 @@ type PlaybackSession struct {
+ 
+ // PlaybackMediaSource stores one negotiated stream source within a compat play session.
+ type PlaybackMediaSource struct {
++	EngineBudgetKbps     int `json:"EngineBudgetKbps,omitempty"`
+ 	ServerBitrateCapKbps int
+ 	StreamLocation       string // bitrate-policy classification fixed by PlaybackInfo
+ 	// SiloSeekReanchor opts into source-time copy-HLS startup for clients that
 diff --git a/internal/jellycompat/router.go b/internal/jellycompat/router.go
 index e271363f53dbeacefaa61736ee00838699f66091..ca5047b75bb70459e1299d98193a37d990e15e37 100644
 --- a/internal/jellycompat/router.go
@@ -2080,10 +2834,21 @@ index e271363f53dbeacefaa61736ee00838699f66091..ca5047b75bb70459e1299d98193a37d9
  	playbackHandler.accessFilter = deps.AccessFilterFn
  	startupSegmentRetention := playbackHandler.SegmentRetentionSeconds
 diff --git a/internal/jellycompat/streams.go b/internal/jellycompat/streams.go
-index 6e140db430a41554ea4a87c990eec0c5e2ffc4cb..0309995624ffea3d9ebf588bb5201845fca756d0 100644
+index 6e140db430a41554ea4a87c990eec0c5e2ffc4cb..623f299d534a1ee40d144b4614ccc64bef66da36 100644
 --- a/internal/jellycompat/streams.go
 +++ b/internal/jellycompat/streams.go
-@@ -606,6 +606,14 @@ func (h *PlaybackHandler) HandleVideoStream(w http.ResponseWriter, r *http.Reque
+@@ -220,6 +220,10 @@ func isCompatHEVCV1Route(r *http.Request) bool {
+ // validateCompatHLSRoute checks that the request arrived on the one versioned
+ // route compatHLSRoutePathSegment names for source.
+ func validateCompatHLSRoute(w http.ResponseWriter, r *http.Request, source PlaybackMediaSource) bool {
++	if !source.engineAllowsHLS() {
++		writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
++		return false
++	}
+ 	if isCompatHEVCV1Route(r) == compatHLSUsesHEVCV1Route(source) &&
+ 		isCompatAudioV2Route(r) == compatHLSUsesAudioV2Route(source) &&
+ 		isCompatRemuxV1Route(r) == compatHLSUsesRemuxV1Route(source) &&
+@@ -606,6 +610,14 @@ func (h *PlaybackHandler) HandleVideoStream(w http.ResponseWriter, r *http.Reque
  		if writeIfPlaySessionUnreadable(w, r, err) {
  			return
  		}
@@ -2098,49 +2863,141 @@ index 6e140db430a41554ea4a87c990eec0c5e2ffc4cb..0309995624ffea3d9ebf588bb5201845
  		if errors.Is(err, errServerBitrateScopeUnavailable) {
  			writeError(w, http.StatusServiceUnavailable, "PlaybackUnavailable", "The server could not resolve the stream bitrate limit")
  			return
-@@ -4324,6 +4332,10 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
+@@ -679,6 +691,11 @@ func (h *PlaybackHandler) HandleVideoStream(w http.ResponseWriter, r *http.Reque
+ 		return
+ 	}
+ 
++	if !source.engineAllowsCopy(file) {
++		h.teardownPlaySession(context.WithoutCancel(r.Context()), playSession, nil, nil)
++		writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
++		return
++	}
+ 	seekSeconds := seekSecondsFromTicks(r.URL.Query().Get("StartTimeTicks"))
+ 	if d := float64(source.Version.Duration); d > 0 && seekSeconds > d {
+ 		seekSeconds = d
+@@ -904,6 +921,11 @@ func (h *PlaybackHandler) HandleMasterManifest(w http.ResponseWriter, r *http.Re
+ 		writeCompatFileLookupError(w, r, source.FileID, err)
+ 		return
+ 	}
++	if compatHLSCopiesVideo(*source) && !source.engineAllowsCopy(file) {
++		h.teardownPlaySession(context.WithoutCancel(r.Context()), playSession, nil, nil)
++		writeError(w, http.StatusBadRequest, "PlaybackUnavailable", errEngineRestricted.Error())
++		return
++	}
+ 	upstreamSession, err := h.sessionMgr.GetSession(playSession.UpstreamSessionID)
+ 	if err != nil {
+ 		writeCompatUpstreamError(w, err)
+@@ -3479,6 +3501,9 @@ func (h *PlaybackHandler) ensureTranscodeSessionWithToneMapMode(
+ 		}
+ 		return nil, fmt.Errorf("resolve file: %w", err)
+ 	}
++	if !source.engineAllowsHLS() || (compatHLSCopiesVideo(source) && !source.engineAllowsCopy(file)) {
++		return nil, errEngineRestricted
++	}
+ 	if err := os.MkdirAll(h.TranscodeDir, 0o755); err != nil {
+ 		return nil, fmt.Errorf("prepare transcode dir: %w", err)
+ 	}
+@@ -4267,6 +4292,9 @@ func (h *PlaybackHandler) restartCompatTranscodeForAudioSelection(
+ 	if err != nil {
+ 		return false, err
+ 	}
++	if !source.engineAllowsHLS() || (compatHLSCopiesVideo(source) && !source.engineAllowsCopy(file)) {
++		return false, errEngineRestricted
++	}
+ 	// The player holds a keyframe-planned session's playlist, planned from the
+ 	// beginning. The node starts the replacement in a new output directory and
+ 	// plans only a run from the beginning, so restart from the recipe's start,
+@@ -4324,6 +4352,11 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
  	if err != nil {
  		return nil, nil, errServerBitrateScopeUnavailable
  	}
-+	allowed, err := h.versionAllowed(ctx, session.StreamAppUserID)
++	req := playbackInfoRequest{serverBitrateCapKbps: serverBitrateCapKbps, streamLocation: string(streamlocation.FromContext(ctx)), episode: detail.Type == compatEpisodeType}
++	allowed, err := h.versionAllowed(ctx, session.StreamAppUserID, &req)
 +	if err != nil {
 +		return nil, nil, err
 +	}
  	allow4KTranscode := h.allow4KVideoTranscode(ctx)
  	for _, version := range detail.Versions {
  		// Reused requests and reports may omit MediaSourceId. Keep their
-@@ -4331,10 +4343,19 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
+@@ -4331,10 +4364,33 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
  		if sourceFromRoute && int64(version.FileID) != routeFileID {
  			continue
  		}
+-		source := h.buildPlaybackSource(routeID, playSessionID, version, DeviceProfile{}, playbackInfoRequest{serverBitrateCapKbps: serverBitrateCapKbps, streamLocation: string(streamlocation.FromContext(ctx)), episode: detail.Type == compatEpisodeType}, allow4KTranscode)
 +		if !allowed(version) {
 +			if sourceFromRoute || mediaSourceIDsEqual(h.codec.EncodeIntID(EncodedIDMediaSource, int64(version.FileID)), mediaSourceID) {
 +				return nil, nil, errEngineRestricted
 +			}
 +			continue
 +		}
- 		source := h.buildPlaybackSource(routeID, playSessionID, version, DeviceProfile{}, playbackInfoRequest{serverBitrateCapKbps: serverBitrateCapKbps, streamLocation: string(streamlocation.FromContext(ctx)), episode: detail.Type == compatEpisodeType}, allow4KTranscode)
++		source := h.buildPlaybackSource(routeID, playSessionID, version, DeviceProfile{}, req, allow4KTranscode)
++		if req.engineBudget {
++			// Static sessions negotiate no encoder or account conversion rights.
++			source.SupportsTranscoding = false
++		}
  		sources = append(sources, source)
  	}
- 
+-
++	if req.engineBudget && mediaSourceID == "" && !sourceFromRoute {
++		slices.SortStableFunc(sources, func(a, b PlaybackMediaSource) int {
++			if a.SupportsDirectPlay == b.SupportsDirectPlay {
++				return 0
++			}
++			if a.SupportsDirectPlay {
++				return -1
++			}
++			return 1
++		})
++	}
 +	if len(sources) == 0 && !sourceFromRoute {
 +		return nil, nil, errEngineRestricted
 +	}
  	ps := &PlaybackSession{
  		ID:                  playSessionID,
  		CompatToken:         session.Token,
+@@ -4351,7 +4407,7 @@ func (h *PlaybackHandler) createStaticPlaySession(ctx context.Context, session *
+ 	}
+ 	matched := playbackRouteSource(ps, mediaSourceID, true, true)
+ 	if matched != nil {
+-		if serverBitrateCapKbps > 0 && !matched.SupportsDirectPlay {
++		if req.serverBitrateCapKbps > 0 && !matched.SupportsDirectPlay {
+ 			return nil, nil, errServerBitrateDirectUnavailable
+ 		}
+ 		ps.StaticSourceID = matched.ID
 diff --git a/internal/playback/admin_policy.go b/internal/playback/admin_policy.go
-index 6eb2009bb1f841f264418bd3eb78fe80386c55a0..a2eb9db9cc712dddf7acca88959543d00d40db0d 100644
+index 6eb2009bb1f841f264418bd3eb78fe80386c55a0..8aa218d38582df40d8708bde5bb78b2ca83e1ff8 100644
 --- a/internal/playback/admin_policy.go
 +++ b/internal/playback/admin_policy.go
-@@ -51,6 +51,7 @@ type PolicyView struct {
+@@ -51,6 +51,8 @@ type PolicyView struct {
  // AdminPolicy is resolved on the server and never part of a native request.
  // Value fields make attempt copies independent, including in the memory store.
  type AdminPolicy struct {
-+	Engine *EngineSnapshot `json:"engine,omitempty"`
++	budgetKbps int             // Derived from the pinned trace and request, never from the client policy.
++	Engine     *EngineSnapshot `json:"engine,omitempty"`
  	PolicyRule
  	Revision     int64  `json:"revision"`
  	NetworkScope string `json:"network_scope"`
+@@ -107,6 +109,9 @@ type PolicyDecision struct {
+ 	LearnedUntil          string      `json:"learned_until"`
+ 	EffectiveEstimateKbps int         `json:"effective_estimate_kbps"`
+ 	AutoBudgetKbps        int         `json:"auto_budget_kbps"`
++	PolicyCapKbps         int         `json:"policy_cap_kbps,omitempty"`
++	EffectiveCapKbps      int         `json:"effective_cap_kbps,omitempty"`
++	BudgetReason          string      `json:"budget_reason,omitempty"`
+ 	ViewerCapKbps         int         `json:"viewer_cap_kbps"`
+ 	ServerCapKbps         int         `json:"server_cap_kbps"`
+ 	Quality               string      `json:"quality"`
+diff --git a/internal/playback/candidate_planner_v3.go b/internal/playback/candidate_planner_v3.go
+index 9c865b55798b89f1eea00d22407e98a11fee3b05..dca34bfc943e01b4bd517899f92c2821180d3770 100644
+--- a/internal/playback/candidate_planner_v3.go
++++ b/internal/playback/candidate_planner_v3.go
+@@ -207,2 +207,6 @@ func planPlaybackV3(input PlannerInputV3) PlannerResultV3 {
+ 	}
++	if input.CopyPolicy.PolicyCap() > 0 && input.RequestedFile != nil && !input.RequestedFile.IsAudioOnly() {
++		input.CopyPolicy = input.CopyPolicy.WithBudget(optionalValueV3(input.Request.BandwidthCapKbps), input.ServerBitrateCapKbps)
++		input.ServerBitrateCapKbps = minPositiveV3(input.ServerBitrateCapKbps, input.CopyPolicy.PolicyCap())
++	}
+ 	p := &candidatePlannerV3{input: memoizeLookupsV3(input), file: file}
 diff --git a/internal/playback/candidate_routes_v3.go b/internal/playback/candidate_routes_v3.go
 index 42e084b58662d364135d424008d4d50c6abd2b03..16295c9e29d22cab6979eb1a06ba19c8f9a79979 100644
 --- a/internal/playback/candidate_routes_v3.go
@@ -2156,7 +3013,7 @@ index 42e084b58662d364135d424008d4d50c6abd2b03..16295c9e29d22cab6979eb1a06ba19c8
  	chosen := setup.h264
  	if in.Settings.AllowHEVCEncoding && registry.Available(TransformationVideoToHEVCV3) {
 diff --git a/internal/playback/candidate_video_v3.go b/internal/playback/candidate_video_v3.go
-index c6a1b906aa29a1358617d4e6885a7d74a5a828ce..4baa17ef66c35cd5ee0b9ca7e1c729ddedb91391 100644
+index c6a1b906aa29a1358617d4e6885a7d74a5a828ce..6e53e5b785586d47e89bfdbfe6576e3c9dee7e64 100644
 --- a/internal/playback/candidate_video_v3.go
 +++ b/internal/playback/candidate_video_v3.go
 @@ -68,2 +68,8 @@ func (p *candidatePlannerV3) planVideo() PlannerResultV3 {
@@ -2181,7 +3038,13 @@ index c6a1b906aa29a1358617d4e6885a7d74a5a828ce..4baa17ef66c35cd5ee0b9ca7e1c729dd
 +		evidenceInsufficient = false
 +	}
  	f.videoOK, f.evidenceInsufficient = videoOK, evidenceInsufficient
-@@ -349,2 +362,5 @@ func (p *candidatePlannerV3) videoCandidates() []candidateV3 {
+@@ -213,2 +226,5 @@ func (p *candidatePlannerV3) videoBase(videoClaims VideoClaimsV3, passthrough, s
+ 	base.AvailableQualities = availableQualitiesV3(p.input, p.source)
++	if limit := p.input.CopyPolicy.MediaBudget(); limit > 0 {
++		base.AvailableQualities = budgetQualities(base.AvailableQualities, p.input.Request, p.source, limit)
++	}
+ 	base.Subtitle.Inventory = BuildSubtitleInventoryV3(p.file, p.input.AdditionalSubtitles)
+@@ -349,2 +365,5 @@ func (p *candidatePlannerV3) videoCandidates() []candidateV3 {
  		for _, subtitle := range subtitles {
 +			if c.route != candidateTranscodeV3 && p.input.CopyPolicy.RestrictsCopy(p.file) {
 +				return
@@ -2253,10 +3116,10 @@ index 0000000000000000000000000000000000000000..1814b0739d3aaffbcc1dc7a46d8d132e
 +}
 diff --git a/internal/playback/engine/edit.go b/internal/playback/engine/edit.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..5106fcde497b8e7eac8e064683d170072906bc69
+index 0000000000000000000000000000000000000000..3d527d5fa2ed1218a1634bf0e8ffecc2719ea61a
 --- /dev/null
 +++ b/internal/playback/engine/edit.go
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,118 @@
 +package engine
 +
 +import (
@@ -2269,7 +3132,7 @@ index 0000000000000000000000000000000000000000..5106fcde497b8e7eac8e064683d17007
 +// the only operation that can enable evaluation.
 +type Edit struct {
 +	Generation int64   `json:"generation"`
-+	Action     string  `json:"action" enum:"toggle,object,delete,scope"`
++	Action     string  `json:"action" enum:"toggle,object,delete,unlink_delete,scope"`
 +	Enabled    *bool   `json:"enabled,omitempty"`
 +	Object     *Object `json:"object,omitempty"`
 +	Branch     *Branch `json:"branch,omitempty"`
@@ -2288,6 +3151,13 @@ index 0000000000000000000000000000000000000000..5106fcde497b8e7eac8e064683d17007
 +			return ErrInvalid
 +		}
 +		o := *e.Object
++		if o.Additional != nil {
++			if len(o.Settings) != 5 || o.Additional.Key != Bitrate {
++				return ErrInvalid
++			}
++			o.Settings = append(slices.Clone(o.Settings), *o.Additional)
++			o.Additional = nil
++		}
 +		if o.ID == "" {
 +			if o.Enabled {
 +				return ErrInvalid
@@ -2301,13 +3171,27 @@ index 0000000000000000000000000000000000000000..5106fcde497b8e7eac8e064683d17007
 +			}
 +			c.Objects[i] = o
 +		}
-+	case "delete":
++	case "delete", "unlink_delete":
 +		if e.Object != nil || e.Branch != nil || e.Enabled != nil {
 +			return ErrInvalid
 +		}
 +		i := slices.IndexFunc(c.Objects, func(old Object) bool { return e.ID == old.ID })
 +		if i < 0 {
 +			return ErrInvalid
++		}
++		if e.Action == "unlink_delete" {
++			for j, b := range c.Scopes {
++				if !slices.ContainsFunc(b.Links, func(l Link) bool { return l.Object == e.ID }) {
++					continue
++				}
++				links := slices.DeleteFunc(b.Links, func(l Link) bool { return l.Object == e.ID })
++				slices.SortFunc(links, func(a, b Link) int { return a.Order - b.Order })
++				for n := range links {
++					links[n].Order = n + 1
++				}
++				c.Scopes[j].Links = links
++			}
++			c.Scopes = slices.DeleteFunc(c.Scopes, func(b Branch) bool { return !b.Blocked && len(b.Links) == 0 })
 +		}
 +		c.Objects = slices.Delete(c.Objects, i, i+1)
 +	case "scope":
@@ -2354,12 +3238,37 @@ index 0000000000000000000000000000000000000000..5106fcde497b8e7eac8e064683d17007
 +	}
 +	return c.Validate()
 +}
+diff --git a/internal/playback/engine/options.go b/internal/playback/engine/options.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..50f2415628f92c3c0b0f7340285f736fad0df72f
+--- /dev/null
++++ b/internal/playback/engine/options.go
+@@ -0,0 +1,19 @@
++package engine
++
++type Lookup struct {
++	Field    string   `json:"field" enum:"account,receiver"`
++	Query    string   `json:"query,omitempty" maxLength:"128"`
++	Offset   int      `json:"offset,omitempty" minimum:"0" maximum:"1000000"`
++	Selected []string `json:"selected,omitempty" maxItems:"64"`
++}
++
++type Option struct {
++	Value string `json:"value"`
++	Label string `json:"label"`
++}
++
++type Options struct {
++	Rows     []Option `json:"rows"`
++	Selected []Option `json:"selected"`
++	More     bool     `json:"more"`
++}
 diff --git a/internal/playback/engine/resolver.go b/internal/playback/engine/resolver.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca6356cbf7663
+index 0000000000000000000000000000000000000000..539e9e9903d49318125b4560f90293496af654f0
 --- /dev/null
 +++ b/internal/playback/engine/resolver.go
-@@ -0,0 +1,389 @@
+@@ -0,0 +1,406 @@
 +// Package engine resolves administrator-authored playback preferences.
 +// It never grants access or evaluates media recipes.
 +package engine
@@ -2377,6 +3286,7 @@ index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca635
 +	Level      = "level"
 +	Dimensions = "dimensions"
 +	VC1        = "vc1"
++	Bitrate    = "max_playback_bitrate"
 +)
 +
 +var ErrInvalid = errors.New("invalid playback policy object, condition or link")
@@ -2400,6 +3310,7 @@ index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca635
 +		{Decoder, "video", []string{"reported", "override", "unlimited"}, all, "override", 100, 1000000, true},
 +		{Level, "video", []string{"override"}, []string{"receiver"}, "override", 100, 1000000, true},
 +		{Dimensions, "video", []string{"none", "720p", "1080p"}, all, "", 0, 0, true},
++		{Bitrate, "video", []string{"limit"}, all, "limit", 100, 1000000, true},
 +		{VC1, "video", []string{"enabled", "disabled"}, all, "", 0, 0, true},
 +	}
 +}
@@ -2415,12 +3326,15 @@ index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca635
 +	Exclude []string `json:"exclude,omitempty" maxItems:"32"`
 +}
 +type Object struct {
-+	ID          string      `json:"id,omitempty" maxLength:"64"`
-+	Name        string      `json:"name" maxLength:"80"`
-+	Description string      `json:"description,omitempty" maxLength:"512"`
-+	Enabled     bool        `json:"enabled"`
-+	Settings    []Value     `json:"settings,omitempty" maxItems:"5"`
-+	Conditions  []Condition `json:"conditions,omitempty" maxItems:"5"`
++	ID          string  `json:"id,omitempty" maxLength:"64"`
++	Name        string  `json:"name" maxLength:"80"`
++	Description string  `json:"description,omitempty" maxLength:"512"`
++	Enabled     bool    `json:"enabled"`
++	Settings    []Value `json:"settings,omitempty" maxItems:"5"`
++	// Only the admin wire format needs a sixth slot. Persistence and
++	// evaluation always use the single, validated Settings list.
++	Additional *Value      `json:"additional_setting,omitempty"`
++	Conditions []Condition `json:"conditions,omitempty" maxItems:"5"`
 +}
 +type Scope struct {
 +	Type     string `json:"type,omitempty"`
@@ -2556,6 +3470,18 @@ index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca635
 +	}
 +	return ""
 +}
++
++// Choices shares the accepted vocabulary with the editor.
++type Choices struct {
++	Types     []string `json:"types"`
++	Platforms []string `json:"platforms"`
++	Locations []string `json:"locations"`
++}
++
++func FilterChoices() Choices {
++	return Choices{slices.Clone(types), slices.Clone(platforms), []string{"local", "remote"}}
++}
++
 +func validFilter(key, value string) bool {
 +	switch key {
 +	case "type":
@@ -2563,7 +3489,7 @@ index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca635
 +	case "platform":
 +		return slices.Contains(platforms, value)
 +	case "location":
-+		return value == "local" || value == "remote"
++		return slices.Contains(FilterChoices().Locations, value)
 +	case "account", "receiver":
 +		account, device, pair := strings.Cut(value, ":")
 +		n, err := strconv.Atoi(account)
@@ -2572,7 +3498,7 @@ index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca635
 +	return false
 +}
 +func (o Object) valid() bool {
-+	if o.ID == "" || len(o.ID) > 64 || strings.TrimSpace(o.Name) == "" || len(o.Name) > 320 || len(o.Description) > 2048 {
++	if o.Additional != nil || o.ID == "" || len(o.ID) > 64 || strings.TrimSpace(o.Name) == "" || len(o.Name) > 320 || len(o.Description) > 2048 {
 +		return false
 +	}
 +	seen := map[string]bool{}
@@ -2751,10 +3677,10 @@ index 0000000000000000000000000000000000000000..84ff151fbd8c58ea61529034995ca635
 +}
 diff --git a/internal/playback/engine/resolver_test.go b/internal/playback/engine/resolver_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..9bedde8e1c73c3f96d182fe63063ffc920b710a1
+index 0000000000000000000000000000000000000000..5edcef0bcf69e9c99f2afb32a474b98c0c35da3c
 --- /dev/null
 +++ b/internal/playback/engine/resolver_test.go
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,175 @@
 +package engine
 +
 +import (
@@ -2871,6 +3797,154 @@ index 0000000000000000000000000000000000000000..9bedde8e1c73c3f96d182fe63063ffc9
 +	if a := Coverage(c, f, local, true)[0]; a.Conditional || a.Winner != nil {
 +		t.Fatal(a)
 +	}
++}
++
++func TestEngineRemoteMobile(t *testing.T) {
++	c, f := fixture()
++	c.Objects[0].Settings = append(c.Objects[0].Settings, Value{Bitrate, "limit", 5000})
++	c.Objects[0].Conditions = []Condition{{Field: "type", Include: []string{"phone", "tablet"}}, {Field: "location", Include: []string{"remote"}}}
++	if err := c.Validate(); err != nil {
++		t.Fatal(err)
++	}
++	for _, form := range []string{"phone", "tablet", "tv", ""} {
++		for _, loc := range []string{"local", "remote", ""} {
++			got := Resolve(c, Normalize(4, "same", form, "android", loc)).Get(Bitrate)
++			if (got.Kbps == 5000) != (loc == "remote" && (form == "phone" || form == "tablet")) {
++				t.Fatal(form, loc, got)
++			}
++		}
++	}
++	f.Location = "remote"
++	c.Objects[1].Settings = []Value{{Bitrate, "limit", 8000}}
++	if Resolve(c, f).Get(Bitrate).Kbps != 8000 {
++		t.Fatal("ordinary")
++	}
++	c.Scopes[0].Links[0].Enforced = true
++	if Resolve(c, f).Get(Bitrate).Kbps != 5000 {
++		t.Fatal("enforced")
++	}
++	c.Scopes[0].Links[0].Enforced = false
++	c.Scopes[1].Blocked = true
++	c.Objects[1].Settings = nil
++	if Resolve(c, f).Get(Bitrate).Kbps != 0 {
++		t.Fatal("blocked")
++	}
++	for _, v := range []Value{{Bitrate, "limit", 0}, {Bitrate, "limit", 99}, {Bitrate, "limit", 1000001}, {Bitrate, "disabled", 100}} {
++		c.Objects[1].Settings = []Value{v}
++		if c.Validate() == nil {
++			t.Fatal(v)
++		}
++	}
++}
++
++func TestEngineDeleteImpact(t *testing.T) {
++	c, f := fixture()
++	c.Scopes[0].Links = []Link{{"three", "device", 3, false, true}, {"one", "phone", 1, false, false}, {"two", "global", 2, true, true}}
++	c.Scopes[1].Links = []Link{{"disabled", "global", 1, false, false}}
++	c.Scopes[2].Blocked = true
++	c.Scopes[2].Links = []Link{{"last", "global", 1, false, true}}
++	if err := c.Validate(); err != nil {
++		t.Fatal(err)
++	}
++	before := Resolve(c, f)
++	if err := c.Apply(Edit{Action: "unlink_delete", ID: "global"}); err != nil {
++		t.Fatal(err)
++	}
++	if len(c.Objects) != 2 || len(c.Scopes) != 2 || !c.Scopes[1].Blocked || len(c.Scopes[1].Links) != 0 ||
++		!slices.Equal(c.Scopes[0].Links, []Link{{"one", "phone", 1, false, false}, {"three", "device", 2, false, true}}) ||
++		!c.Enabled || before.Get(Dimensions).Mode != "1080p" || Resolve(c, f).Get(Dimensions).Mode != "" {
++		t.Fatal(c, before)
++	}
++}
+diff --git a/internal/playback/engine_budget.go b/internal/playback/engine_budget.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..9fbe668b2d050693842caa3bb98ca98bf222ddd5
+--- /dev/null
++++ b/internal/playback/engine_budget.go
+@@ -0,0 +1,84 @@
++package playback
++
++import (
++	"github.com/Silo-Server/silo-server/internal/models"
++	"github.com/Silo-Server/silo-server/internal/playback/engine"
++)
++
++// The immutable winning value and the two outside limits have distinct
++// provenance. Only the planner receives the folded ceiling.
++func (p AdminPolicy) PolicyCap() int {
++	if p.Engine == nil {
++		return 0
++	}
++	return p.Engine.Trace.Get(engine.Bitrate).Kbps
++}
++
++func (p AdminPolicy) WithBudget(viewer, server int) AdminPolicy {
++	if cap := p.PolicyCap(); cap > 0 {
++		p.budgetKbps = minPositiveV3(cap, minPositiveV3(viewer, server))
++	}
++	return p
++}
++
++func (p AdminPolicy) MediaBudget() int {
++	return minPositiveV3(p.PolicyCap(), p.budgetKbps)
++}
++
++// File bitrate includes audio. Never add the soundtrack to that number.
++// Check contradictory stream metadata independently, including switchable
++// tracks in a direct file. A missing aggregate cannot verify the whole file.
++func FitsMediaBudget(total int, video []models.VideoTrack, audio []models.AudioTrack, limit int) bool {
++	if limit <= 0 {
++		return true
++	}
++	if total <= 0 || normalizeBitrateKbpsV3(total) > limit {
++		return false
++	}
++	v, a := 0, 0
++	for _, track := range video {
++		v = max(v, normalizeBitrateKbpsV3(track.Bitrate))
++	}
++	for _, track := range audio {
++		a = max(a, normalizeBitrateKbpsV3(track.Bitrate))
++	}
++	return v <= limit && a <= limit-v
++}
++
++func (p AdminPolicy) fitsRecipe(file *models.MediaFile, r PlannerResultV3) bool {
++	limit := p.MediaBudget()
++	if limit <= 0 {
++		return true
++	}
++	if r.PlayMethod == PlayTranscode {
++		if r.Plan.Delivery != DeliveryTranscodeHLSV3 || (r.TargetVideoCodec != "h264" && r.TargetVideoCodec != "hevc") ||
++			!r.TranscodeAudio || r.TargetAudioCodec != audioCodecAACV3 || r.TargetBitrateKbps <= 0 || r.TargetAudioBitrateKbps <= 0 {
++			return false
++		}
++		return r.TargetBitrateKbps <= limit-r.TargetAudioBitrateKbps
++	}
++	if r.TranscodeAudio {
++		_, audio := ResolveAACOutputV3(r.TargetAudioChannels, r.TargetAudioBitrateKbps)
++		// Match the server's conservative remux reserve for replaced audio.
++		if audio >= limit || !FitsMediaBudget(file.Bitrate, file.VideoTracks, nil, limit-audio) {
++			return false
++		}
++	}
++	return FitsMediaBudget(file.Bitrate, file.VideoTracks, file.AudioTracks, limit)
++}
++
++// Keep the original quality intent (it may require a bounded encode).
++// Only offer fixed rungs that fit with the planner's audio reserve.
++func budgetQualities(entries []AvailableQualityV3, req StartRequestV3, source SourceDescriptorV3, limit int) []AvailableQualityV3 {
++	channels := aacOutputChannelsV3(req, DeliveryClassHLSV3, source.AudioChannels, true)
++	_, audio := ResolveAACOutputV3(channels, 0)
++	budget := limit * 95 / 100
++	video := budget - min(audio, max(64, budget/4))
++	out := entries[:0]
++	for _, q := range entries {
++		if q.PreservesSource || q.BitrateKbps <= video {
++			out = append(out, q)
++		}
++	}
++	return out
 +}
 diff --git a/internal/playback/engine_legacy_test.go b/internal/playback/engine_legacy_test.go
 new file mode 100644
@@ -2994,10 +4068,10 @@ index 0000000000000000000000000000000000000000..c37cc44e1ab76b68fc2eca7e3da5a049
 +}
 diff --git a/internal/playback/engine_video.go b/internal/playback/engine_video.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..7e2474624e75ad1cb6aae0287f23be6ed2511b75
+index 0000000000000000000000000000000000000000..7cac3cf7a27438d1c50a24aa3d247a273e6cd15c
 --- /dev/null
 +++ b/internal/playback/engine_video.go
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,141 @@
 +package playback
 +
 +import (
@@ -3034,6 +4108,14 @@ index 0000000000000000000000000000000000000000..7e2474624e75ad1cb6aae0287f23be6e
 +	if p.Engine == nil || file == nil || file.IsAudioOnly() {
 +		return false
 +	}
++	if !FitsMediaBudget(file.Bitrate, file.VideoTracks, file.AudioTracks, p.MediaBudget()) {
++		return true
++	}
++	return p.RestrictsVideoFormat(file)
++}
++
++// RestrictsVideoFormat is shared with compatibility version selection.
++func (p AdminPolicy) RestrictsVideoFormat(file *models.MediaFile) bool {
 +	long, short := p.box()
 +	if long != 0 && len(file.VideoTracks) == 0 {
 +		return true
@@ -3101,7 +4183,7 @@ index 0000000000000000000000000000000000000000..7e2474624e75ad1cb6aae0287f23be6e
 +// grant. A changed source or reconstructed recipe must still fit.
 +func (p AdminPolicy) AllowsDelivery(file *models.MediaFile, r PlannerResultV3) bool {
 +	long, short := p.box()
-+	if long == 0 && !p.vetoVC1() {
++	if long == 0 && !p.vetoVC1() && p.MediaBudget() == 0 {
 +		return true
 +	}
 +	if file == nil || r.Plan == nil {
@@ -3109,6 +4191,9 @@ index 0000000000000000000000000000000000000000..7e2474624e75ad1cb6aae0287f23be6e
 +	}
 +	if file.IsAudioOnly() {
 +		return true
++	}
++	if !p.fitsRecipe(file, r) {
++		return false
 +	}
 +	plan := r.Plan
 +	if plan.Delivery != DeliveryTranscodeHLSV3 || r.PlayMethod != PlayTranscode || (r.TargetVideoCodec != "h264" && r.TargetVideoCodec != "hevc") {
@@ -3130,10 +4215,10 @@ index 0000000000000000000000000000000000000000..7e2474624e75ad1cb6aae0287f23be6e
 +}
 diff --git a/internal/playback/engine_video_test.go b/internal/playback/engine_video_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..7afa9b4235e128cab7e46d3138aed5451334653d
+index 0000000000000000000000000000000000000000..26b1d43d10132b9eab30f49556cacac6591d156a
 --- /dev/null
 +++ b/internal/playback/engine_video_test.go
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,197 @@
 +package playback
 +
 +import (
@@ -3251,12 +4336,116 @@ index 0000000000000000000000000000000000000000..7afa9b4235e128cab7e46d3138aed545
 +		t.Fatal("encoder can autorotate before scale and output 3414x1920")
 +	}
 +}
++
++func TestEngineMediaBudget(t *testing.T) {
++	policy := engineVideoPolicy(engine.Bitrate, "limit")
++	policy.Engine.Trace.Winners[0].Value.Kbps = 5000
++	for _, codec := range []string{"h264", "hevc"} {
++		for _, total := range []int{4000, 5000, 12000, 0} {
++			in := bitratePolicyFixtureV3()
++			in.Request = cellularCapDirectPlayRequestV3()
++			in.Request.QualityPreference = QualityOriginalV3
++			f := cellularCapFixtureFileV3(total, 1920, 1080, codec, "1080p")
++			if codec == "h264" {
++				f.VideoTracks[0].Level = 51
++			}
++			f.VideoTracks[0].Bitrate = max(0, total-192)
++			f.AudioTracks[0].Bitrate = 192
++			in.RequestedFile, in.EffectiveFile = f, f
++			in.CopyPolicy = policy
++			result := PlanPlaybackV3(in)
++			if total == 0 && result.Plan == nil && result.Terminal != nil && result.Terminal.Reason == TerminalBitratePolicyUnavailableV3 {
++				continue
++			}
++			if result.Plan == nil {
++				t.Fatalf("%s %d: %+v", codec, total, result.Terminal)
++			}
++			if total == 4000 || total == 5000 {
++				if result.PlayMethod != PlayDirect {
++					t.Fatalf("lost copy %s %d: %s %s", codec, total, result.PlayMethod, result.Plan.DecisionReason)
++				}
++				f.AudioTracks[0].Bitrate = 6000
++				if policy.AllowsDelivery(f, result) {
++					t.Fatal("oversized track")
++				}
++				result = PlanPlaybackV3(in)
++			}
++			if result.Plan == nil || result.PlayMethod != PlayTranscode || result.TargetBitrateKbps <= 0 || result.TargetAudioBitrateKbps <= 0 || result.TargetBitrateKbps+result.TargetAudioBitrateKbps > 4750 {
++				t.Fatalf("encode %s %d: %+v", codec, total, result)
++			}
++			t.Logf("%s source %d, video %d, audio %d", codec, total, result.TargetBitrateKbps, result.TargetAudioBitrateKbps)
++			bad := result
++			bad.TargetBitrateKbps = 5000
++			if policy.AllowsDelivery(f, bad) {
++				t.Fatal("worker budget drift")
++			}
++			viewer := 3000
++			in.Request.BandwidthCapKbps = &viewer
++			in.ServerBitrateCapKbps = 3500
++			result = PlanPlaybackV3(in)
++			if result.Plan == nil || result.TargetBitrateKbps+result.TargetAudioBitrateKbps > viewer || policy.WithBudget(viewer, 3500).MediaBudget() != 3000 {
++				t.Fatal("viewer budget")
++			}
++			in.Settings.TranscodeEnabled = false
++			if PlanPlaybackV3(in).Plan != nil {
++				t.Fatal("conversion prohibition ignored")
++			}
++		}
++	}
++}
++
++func TestEngineBudgetRemux(t *testing.T) {
++	p := engineVideoPolicy(engine.Bitrate, "limit")
++	p.Engine.Trace.Winners[0].Value.Kbps = 5000
++	f := cellularCapFixtureFileV3(4000, 1920, 1080, "h264", "1080p")
++	f.VideoTracks[0].Bitrate = 4950
++	f.AudioTracks[0].Bitrate = 32
++	remux := PlannerResultV3{PlayMethod: PlayRemux, Plan: &PlanV3{Delivery: DeliveryRemuxHLSV3}, TargetVideoCodec: "copy"}
++	if !p.AllowsDelivery(f, remux) {
++		t.Fatal("copy expected")
++	}
++	remux.TranscodeAudio = true
++	if p.AllowsDelivery(f, remux) {
++		t.Fatal("replacement audio exceeds budget")
++	}
++	f.VideoTracks[0].Bitrate = 4808
++	if !p.AllowsDelivery(f, remux) {
++		t.Fatal("equality must fit")
++	}
++	if p.WithBudget(0, 3000).AllowsDelivery(f, remux) {
++		t.Fatal("server limit lost")
++	}
++}
+diff --git a/internal/playback/plan_v3.go b/internal/playback/plan_v3.go
+index 1cb4ac81b2fb9bec32e9fc40a2668c362bfcfb43..a415f91810d7d1e73c49a1751e7419bf2c49417c 100644
+--- a/internal/playback/plan_v3.go
++++ b/internal/playback/plan_v3.go
+@@ -289,7 +289,8 @@ func applyServerBitrateCapV3(input *PlannerInputV3, file *models.MediaFile, sour
+ 	// known total rate can establish that a source-preserving route fits.
+ 	capKbps := optionalValueV3(input.Request.BandwidthCapKbps)
+ 	totalBitrateKbps := normalizeBitrateKbpsV3(file.Bitrate)
+-	return totalBitrateKbps <= 0 || totalBitrateKbps > capKbps || source.BitrateKbps > capKbps
++	return totalBitrateKbps <= 0 || totalBitrateKbps > capKbps || source.BitrateKbps > capKbps ||
++		!FitsMediaBudget(file.Bitrate, file.VideoTracks, file.AudioTracks, input.CopyPolicy.MediaBudget())
+ }
+ 
+ // Native HLS consumers use hvc1/dvh1 byte recipes. Web MediaSource clients
+@@ -1913,6 +1914,9 @@ func audioRemuxFitsServerCapV3(input PlannerInputV3, file *models.MediaFile, aac
+ 		return false
+ 	}
+ 	_, aacKbps := ResolveAACOutputV3(aacChannels, 0)
++	if limit := input.CopyPolicy.MediaBudget(); limit > 0 {
++		return aacKbps < limit && FitsMediaBudget(file.Bitrate, file.VideoTracks, nil, limit-aacKbps)
++	}
+ 	return totalBitrateKbps+aacKbps <= optionalValueV3(input.Request.BandwidthCapKbps)
+ }
+ 
 diff --git a/internal/playback/planstore/engine.go b/internal/playback/planstore/engine.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..9c1fbacc46bcd237842735d9f2bf2d24d79ee721
+index 0000000000000000000000000000000000000000..d8012fdc17bf4f3935e3bbfb0d37350352fecc6a
 --- /dev/null
 +++ b/internal/playback/planstore/engine.go
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,227 @@
 +package planstore
 +
 +import (
@@ -3329,6 +4518,7 @@ index 0000000000000000000000000000000000000000..9c1fbacc46bcd237842735d9f2bf2d24
 +	if c.Generation != e.Generation {
 +		return c, playback.ErrPolicyConflict
 +	}
++	action := engineAudit(c, e)
 +	if err = c.Apply(e); err != nil {
 +		return c, err
 +	}
@@ -3351,11 +4541,43 @@ index 0000000000000000000000000000000000000000..9c1fbacc46bcd237842735d9f2bf2d24
 +	if err != nil {
 +		return c, err
 +	}
-+	_, err = tx.Exec(ctx, "INSERT INTO playback_engine_edits(generation,actor_id,action) VALUES($1,$2,$3)", c.Generation, actor, e.Action)
++	_, err = tx.Exec(ctx, "INSERT INTO playback_engine_edits(generation,actor_id,action) VALUES($1,$2,$3)", c.Generation, actor, action)
 +	if err != nil {
 +		return c, err
 +	}
 +	return c, tx.Commit(ctx)
++}
++
++// Snapshot the authoritative impact before Apply compacts the ordered links.
++// Older edits remain plain action names in the existing text column.
++func engineAudit(c engine.Config, e engine.Edit) string {
++	if e.Action != "delete" && e.Action != "unlink_delete" {
++		return e.Action
++	}
++	type removed struct {
++		Scope engine.Scope `json:"scope"`
++		Link  engine.Link  `json:"link"`
++	}
++	event := struct {
++		Action  string    `json:"action"`
++		ID      string    `json:"id"`
++		Name    string    `json:"name"`
++		Removed []removed `json:"removed,omitempty"`
++	}{Action: e.Action, ID: e.ID}
++	for _, o := range c.Objects {
++		if o.ID == e.ID {
++			event.Name = o.Name
++		}
++	}
++	for _, b := range c.Scopes {
++		for _, l := range b.Links {
++			if l.Object == e.ID {
++				event.Removed = append(event.Removed, removed{b.Scope, l})
++			}
++		}
++	}
++	raw, _ := json.Marshal(event)
++	return string(raw)
 +}
 +
 +type EngineRow struct {
@@ -3408,16 +4630,61 @@ index 0000000000000000000000000000000000000000..9c1fbacc46bcd237842735d9f2bf2d24
 +	err := s.db.QueryRow(ctx, `SELECT coalesce((SELECT device_id FROM auth_sessions WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL AND expires_at>now() AND (absolute_expires_at IS NULL OR absolute_expires_at>now())),'')`, session, user).Scan(&id)
 +	return id, err
 +}
++
++// Resolve saved identifiers separately from the current search window.
++// Registration spans profiles, but the same receiver ID can have several owners.
++func (s *Postgres) PlaybackOptions(ctx context.Context, q engine.Lookup) (engine.Options, error) {
++	options := engine.Options{Rows: []engine.Option{}, Selected: []engine.Option{}}
++	inventory := `SELECT id::text AS value, username || ' (#' || id || ')' AS label FROM users`
++	switch q.Field {
++	case "account":
++	case "receiver":
++		inventory = `SELECT DISTINCT ON (d.user_id,d.device_id) d.user_id::text || ':' || d.device_id AS value,
++ coalesce(nullif(d.custom_name,''),nullif(d.device_name,''),d.device_id) || ' · ' || u.username || ' (#' || d.user_id || ') · ' || d.device_id AS label
++ FROM user_devices d JOIN users u ON u.id=d.user_id
++ WHERE octet_length(d.device_id) BETWEEN 1 AND 128
++ ORDER BY d.user_id,d.device_id,d.last_seen_at DESC,d.profile_id`
++	default:
++		return options, engine.ErrInvalid
++	}
++	rows, err := s.db.Query(ctx, `WITH directory AS (`+inventory+`)
++ (SELECT value,label,false FROM directory WHERE strpos(lower(label),lower($1))>0 OR strpos(value,$1)>0
++ ORDER BY value LIMIT 51 OFFSET $2)
++ UNION ALL SELECT value,label,true FROM directory WHERE value=ANY($3::text[])
++ ORDER BY 3,1`, q.Query, q.Offset, q.Selected)
++	if err != nil {
++		return options, err
++	}
++	defer rows.Close()
++	for rows.Next() {
++		var item engine.Option
++		var saved bool
++		if err = rows.Scan(&item.Value, &item.Label, &saved); err != nil {
++			return options, err
++		}
++		switch {
++		case saved:
++			options.Selected = append(options.Selected, item)
++		case len(options.Rows) == 50:
++			options.More = true
++		default:
++			options.Rows = append(options.Rows, item)
++		}
++	}
++	return options, rows.Err()
++}
 diff --git a/internal/playback/planstore/engine_test.go b/internal/playback/planstore/engine_test.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..5d3cc9370c0cf9dd82231aaa2675d98ac9bb9dd9
+index 0000000000000000000000000000000000000000..8521b5dffc6894849b3886157ff6d1c31a7d92f8
 --- /dev/null
 +++ b/internal/playback/planstore/engine_test.go
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,173 @@
 +package planstore
 +
 +import (
 +	"errors"
++	"strconv"
++	"strings"
 +	"sync"
 +	"testing"
 +
@@ -3491,10 +4758,53 @@ index 0000000000000000000000000000000000000000..5d3cc9370c0cf9dd82231aaa2675d98a
 +	if _, err = s.EditEngine(ctx, user, engine.Edit{Action: "delete", ID: c.Objects[0].ID, Generation: cfg.Generation}); !errors.Is(err, engine.ErrInvalid) {
 +		t.Fatal(err)
 +	}
++	testDirectory(t, s, sandbox, user)
 +	on := true
 +	cfg, err = s.EditEngine(ctx, user, engine.Edit{Generation: cfg.Generation, Action: "toggle", Enabled: &on})
 +	if err != nil || !cfg.Enabled {
 +		t.Fatal(cfg, err)
++	}
++	del := engine.Edit{ID: cfg.Objects[0].ID, Action: "unlink_delete", Generation: cfg.Generation}
++	if _, err = sandbox.Exec(ctx, `ALTER TABLE playback_engine_edits ADD CONSTRAINT reject_test CHECK (generation<4)`); err != nil {
++		t.Fatal(err)
++	}
++	if _, err = s.EditEngine(ctx, user, del); err == nil {
++		t.Fatal("expected audit failure")
++	}
++	after, err := s.Engine(ctx, false)
++	if err != nil || after.Generation != cfg.Generation || len(after.Scopes) != 1 || len(after.Objects) != 1 {
++		t.Fatal(after, err)
++	}
++	if _, err = sandbox.Exec(ctx, `ALTER TABLE playback_engine_edits DROP CONSTRAINT reject_test`); err != nil {
++		t.Fatal(err)
++	}
++	change := bad
++	change.Generation = cfg.Generation
++	// Race deletion against a real link edit. Exactly one commits.
++	var delErr, linkErr error
++	wg.Go(func() { _, delErr = s.EditEngine(ctx, user, del) })
++	wg.Go(func() { _, linkErr = s.EditEngine(ctx, user, change) })
++	wg.Wait()
++	if (delErr == nil) == (linkErr == nil) || !errors.Is(errors.Join(delErr, linkErr), playback.ErrPolicyConflict) {
++		t.Fatal(delErr, linkErr)
++	}
++	if delErr != nil {
++		del.Generation++
++		if _, err = s.EditEngine(ctx, user, del); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if _, err = s.EditEngine(ctx, user, del); !errors.Is(err, playback.ErrPolicyConflict) {
++		t.Fatal(err)
++	}
++	cfg, err = s.Engine(ctx, false)
++	if err != nil || !cfg.Enabled || cfg.Generation != del.Generation+1 || len(cfg.Scopes) != 0 || len(cfg.Objects) != 0 {
++		t.Fatal(cfg, err)
++	}
++	var ok bool
++	err = sandbox.QueryRow(ctx, `SELECT actor_id=$1 AND action::jsonb->>'name'='Phone' AND action::jsonb#>>'{removed,0,link,object}'=$2 AND changed_at IS NOT NULL AND (SELECT count(*) FROM playback_engine_edits)=$3 FROM playback_engine_edits WHERE generation=$3`, user, del.ID, cfg.Generation).Scan(&ok)
++	if err != nil || !ok {
++		t.Fatal(ok, err)
 +	}
 +	if _, err = sandbox.Exec(ctx, `UPDATE playback_engine SET document='{"unexpected":1}'`); err != nil {
 +		t.Fatal(err)
@@ -3508,6 +4818,38 @@ index 0000000000000000000000000000000000000000..5d3cc9370c0cf9dd82231aaa2675d98a
 +	}
 +	if off, err := s.Engine(ctx, true); err != nil || off.Enabled {
 +		t.Fatal(off, err)
++	}
++}
++
++func testDirectory(t *testing.T, s *Postgres, db *pgxpool.Pool, user int) {
++	t.Helper()
++	ctx := t.Context()
++	if _, err := db.Exec(ctx, `CREATE TABLE users(id int,username text);CREATE TABLE user_devices(user_id int,profile_id text,device_id text,device_name text,custom_name text,last_seen_at timestamptz);
++ INSERT INTO users SELECT n,'Example' FROM generate_series(1,75) n;
++ INSERT INTO user_devices VALUES (1,'a','same','TV','Lounge',now()),(1,'b','same','TV',null,now()-interval '1 day'),(2,'a','same','Tablet',null,now())`); err != nil {
++		t.Fatal(err)
++	}
++	q := engine.Lookup{Field: "account", Selected: []string{"75"}}
++	page, err := s.PlaybackOptions(ctx, q)
++	if err != nil || !page.More || len(page.Rows) != 50 || len(page.Selected) != 1 || page.Selected[0].Value != "75" {
++		t.Fatal(page, err)
++	}
++	q.Offset = 50
++	page, err = s.PlaybackOptions(ctx, q)
++	if err != nil || page.More || len(page.Rows) != 25 {
++		t.Fatal(page, err)
++	}
++	q = engine.Lookup{Field: "receiver", Query: "lounge", Selected: []string{"2:same", strconv.Itoa(user+100) + ":gone"}}
++	page, err = s.PlaybackOptions(ctx, q)
++	if err != nil || len(page.Rows) != 1 || page.Rows[0].Value != "1:same" || len(page.Selected) != 1 || page.Selected[0].Value != "2:same" {
++		t.Fatal(page, err)
++	}
++	if _, err = db.Exec(ctx, `UPDATE users SET username='Renamed' WHERE id=2`); err != nil {
++		t.Fatal(err)
++	}
++	page, err = s.PlaybackOptions(ctx, q)
++	if err != nil || len(page.Selected) != 1 || !strings.Contains(page.Selected[0].Label, "Renamed") {
++		t.Fatal(page, err)
 +	}
 +}
 diff --git a/krickrox/catalog/catalog.py b/krickrox/catalog/catalog.py
@@ -3529,10 +4871,10 @@ index db1309e9671f200d277bb8c3e2ccb5ee4a5e77be..40b89df461059fae9161d7a2202553c0
      key = prefix + name
 diff --git a/krickrox/catalog/engine/en.json b/krickrox/catalog/engine/en.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..f294c24176b5bfc11e80f400f9854d083a1becc9
+index 0000000000000000000000000000000000000000..435c83e0e130bb2c588106e65f1e1d7ba1ddd9c6
 --- /dev/null
 +++ b/krickrox/catalog/engine/en.json
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,161 @@
 +{
 + "title":"Playback Policy Engine",
 + "intro":"Set playback rules for device groups and individual receivers.",
@@ -3566,7 +4908,7 @@ index 0000000000000000000000000000000000000000..f294c24176b5bfc11e80f400f9854d08
 + "name":"Name",
 + "description":"Description",
 + "save":"Save",
-+ "remove":"Delete unlinked object",
++ "remove":"Delete policy",
 + "edit":"Edit",
 + "affects":"Linked scopes affected by this edit",
 + "newHelp":"New objects start disabled and unlinked. Save first, then enable and link the object.",
@@ -3591,10 +4933,10 @@ index 0000000000000000000000000000000000000000..f294c24176b5bfc11e80f400f9854d08
 + "size720":"720p",
 + "size1080":"1080p",
 + "filters":"Conditions",
-+ "filterHelp":"Use comma-separated values. Any included value matches within a field. All fields must match. Exclusions win. Missing facts do not match.",
-+ "account":"Account ID",
-+ "receiver":"Receiver (account ID:device ID)",
-+ "location":"Location (local, remote)",
++ "filterHelp":"Match any included choice in each field. All specified fields must match. Exclusions take priority. Unknown details cannot match a specified field.",
++ "account":"Account",
++ "receiver":"Receiver",
++ "location":"Location",
 + "platform":"Platform",
 + "type":"Device type",
 + "include":"Include",
@@ -3641,14 +4983,65 @@ index 0000000000000000000000000000000000000000..f294c24176b5bfc11e80f400f9854d08
 + "notCopied":"Video encoded or unavailable",
 + "unavailable":"No recorded decision",
 + "output":"Output",
-+ "effective":"Effective policy"
++ "effective":"Effective policy",
++ "delete":"Delete",
++ "unlinkDelete":"Unlink and delete",
++ "deleted":"Policy deleted.",
++ "cancel":"Cancel",
++ "confirmDelete":"Delete this policy?",
++ "unlinkImpact":"All links listed below will also be removed.",
++ "impact":"New playback sessions will use the remaining applicable settings. Current sessions keep their decisions. This cannot be undone.",
++ "max_playback_bitrate":"Maximum playback bitrate",
++ "max_playback_bitrateHelp":"Limits combined video and audio bitrate per stream. Leave blank to inherit. Higher-bitrate media may need transcoding.",
++ "mbpsError":"Enter 0.1 to 1,000 Mbps with up to three decimal places.",
++ "blank":"Inherit",
++ "phone":"Phone",
++ "tv":"TV",
++ "tablet":"Tablet",
++ "desktop":"Desktop",
++ "android":"Android",
++ "ios":"iOS",
++ "tvos":"tvOS",
++ "roku":"Roku",
++ "web":"Web",
++ "windows":"Windows",
++ "macos":"macOS",
++ "linux":"Linux",
++ "firetv":"Fire TV",
++ "local":"Local",
++ "remote":"Remote",
++ "search":"Search",
++ "noneFound":"No matches",
++ "removeChoice":"Remove",
++ "retry":"Retry",
++ "lookupError":"Could not load choices. Saved selections are unchanged.",
++ "opposite":"Selected on the other side",
++ "overlap":"Included and excluded. Exclusion takes priority.",
++ "maxChoices":"Select up to 32 choices.",
++ "policyCap":"Policy limit",
++ "effectiveCap":"Effective limit",
++ "reasonviewer":"Stricter viewer limit",
++ "reasonserver":"Stricter server limit",
++ "reasonpolicy_encode":"Policy requires a bounded transcode",
++ "reasonpolicy":"Policy limit applies",
++ "noCap":"No policy bitrate limit",
++ "includeaccount":"Include accounts",
++ "excludeaccount":"Exclude accounts",
++ "includereceiver":"Include receivers",
++ "excludereceiver":"Exclude receivers",
++ "includetype":"Include device types",
++ "excludetype":"Exclude device types",
++ "includeplatform":"Include platforms",
++ "excludeplatform":"Exclude platforms",
++ "includelocation":"Include locations",
++ "excludelocation":"Exclude locations"
 +}
 diff --git a/krickrox/catalog/engine/generated/ar-XB.json b/krickrox/catalog/engine/generated/ar-XB.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..3e49858210e6f6909e3dff802463ed9f6d03f50e
+index 0000000000000000000000000000000000000000..c38199f924daf0e9a9a72996d16fbee0524bed06
 --- /dev/null
 +++ b/krickrox/catalog/engine/generated/ar-XB.json
-@@ -0,0 +1,650 @@
+@@ -0,0 +1,956 @@
 +{
 +  "web.admin.playbackEngine.title": [
 +    {
@@ -3845,7 +5238,7 @@ index 0000000000000000000000000000000000000000..3e49858210e6f6909e3dff802463ed9f
 +  "web.admin.playbackEngine.remove": [
 +    {
 +      "type": 0,
-+      "value": "\u200F\u202EDelete unlinked object\u202C"
++      "value": "\u200F\u202EDelete policy\u202C"
 +    }
 +  ],
 +  "web.admin.playbackEngine.edit": [
@@ -3995,25 +5388,25 @@ index 0000000000000000000000000000000000000000..3e49858210e6f6909e3dff802463ed9f
 +  "web.admin.playbackEngine.filterHelp": [
 +    {
 +      "type": 0,
-+      "value": "\u200F\u202EUse comma-separated values. Any included value matches within a field. All fields must match. Exclusions win. Missing facts do not match.\u202C"
++      "value": "\u200F\u202EMatch any included choice in each field. All specified fields must match. Exclusions take priority. Unknown details cannot match a specified field.\u202C"
 +    }
 +  ],
 +  "web.admin.playbackEngine.account": [
 +    {
 +      "type": 0,
-+      "value": "\u200F\u202EAccount ID\u202C"
++      "value": "\u200F\u202EAccount\u202C"
 +    }
 +  ],
 +  "web.admin.playbackEngine.receiver": [
 +    {
 +      "type": 0,
-+      "value": "\u200F\u202EReceiver (account ID:device ID)\u202C"
++      "value": "\u200F\u202EReceiver\u202C"
 +    }
 +  ],
 +  "web.admin.playbackEngine.location": [
 +    {
 +      "type": 0,
-+      "value": "\u200F\u202ELocation (local, remote)\u202C"
++      "value": "\u200F\u202ELocation\u202C"
 +    }
 +  ],
 +  "web.admin.playbackEngine.platform": [
@@ -4297,14 +5690,320 @@ index 0000000000000000000000000000000000000000..3e49858210e6f6909e3dff802463ed9f
 +      "type": 0,
 +      "value": "\u200F\u202EEffective policy\u202C"
 +    }
++  ],
++  "web.admin.playbackEngine.delete": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDelete\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.unlinkDelete": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EUnlink and delete\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.deleted": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPolicy deleted.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.cancel": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ECancel\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.confirmDelete": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDelete this policy?\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.unlinkImpact": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAll links listed below will also be removed.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.impact": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ENew playback sessions will use the remaining applicable settings. Current sessions keep their decisions. This cannot be undone.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.max_playback_bitrate": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EMaximum playback bitrate\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.max_playback_bitrateHelp": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ELimits combined video and audio bitrate per stream. Leave blank to inherit. Higher-bitrate media may need transcoding.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.mbpsError": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EEnter 0.1 to 1,000 Mbps with up to three decimal places.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.blank": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInherit\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.phone": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPhone\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.tv": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ETV\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.tablet": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ETablet\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.desktop": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EDesktop\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.android": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EAndroid\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.ios": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EiOS\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.tvos": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EtvOS\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.roku": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ERoku\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.web": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EWeb\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.windows": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EWindows\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.macos": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EmacOS\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.linux": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ELinux\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.firetv": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EFire TV\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.local": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ELocal\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.remote": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ERemote\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.search": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESearch\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.noneFound": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ENo matches\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.removeChoice": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ERemove\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.retry": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ERetry\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.lookupError": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ECould not load choices. Saved selections are unchanged.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.opposite": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESelected on the other side\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.overlap": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EIncluded and excluded. Exclusion takes priority.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.maxChoices": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ESelect up to 32 choices.\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.policyCap": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPolicy limit\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.effectiveCap": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EEffective limit\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.reasonviewer": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EStricter viewer limit\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.reasonserver": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EStricter server limit\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.reasonpolicy_encode": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPolicy requires a bounded transcode\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.reasonpolicy": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EPolicy limit applies\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.noCap": [
++    {
++      "type": 0,
++      "value": "\u200F\u202ENo policy bitrate limit\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.includeaccount": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInclude accounts\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.excludeaccount": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EExclude accounts\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.includereceiver": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInclude receivers\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.excludereceiver": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EExclude receivers\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.includetype": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInclude device types\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.excludetype": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EExclude device types\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.includeplatform": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInclude platforms\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.excludeplatform": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EExclude platforms\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.includelocation": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EInclude locations\u202C"
++    }
++  ],
++  "web.admin.playbackEngine.excludelocation": [
++    {
++      "type": 0,
++      "value": "\u200F\u202EExclude locations\u202C"
++    }
 +  ]
 +}
 diff --git a/krickrox/catalog/engine/generated/en-XA.json b/krickrox/catalog/engine/generated/en-XA.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..e1acde4672e2648c20f094e48b1a0a1678e9dd65
+index 0000000000000000000000000000000000000000..e36af81e1ecf45e6fae532984f531a8b7ac78341
 --- /dev/null
 +++ b/krickrox/catalog/engine/generated/en-XA.json
-@@ -0,0 +1,650 @@
+@@ -0,0 +1,956 @@
 +{
 +  "web.admin.playbackEngine.title": [
 +    {
@@ -4501,7 +6200,7 @@ index 0000000000000000000000000000000000000000..e1acde4672e2648c20f094e48b1a0a16
 +  "web.admin.playbackEngine.remove": [
 +    {
 +      "type": 0,
-+      "value": "⟦Đéļéţé ûñļîñķéđ öƀĵéçţ~~~~~~~~~⟧"
++      "value": "⟦Đéļéţé þöļîçý~~~~~~⟧"
 +    }
 +  ],
 +  "web.admin.playbackEngine.edit": [
@@ -4651,25 +6350,25 @@ index 0000000000000000000000000000000000000000..e1acde4672e2648c20f094e48b1a0a16
 +  "web.admin.playbackEngine.filterHelp": [
 +    {
 +      "type": 0,
-+      "value": "⟦Ûšé çöɱɱå-šéþåŕåţéđ ṽåļûéš. Åñý îñçļûđéđ ṽåļûé ɱåţçĥéš ŵîţĥîñ å ƒîéļđ. Åļļ ƒîéļđš ɱûšţ ɱåţçĥ. Éẋçļûšîöñš ŵîñ. Ṁîššîñĝ ƒåçţš đö ñöţ ɱåţçĥ.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++      "value": "⟦Ṁåţçĥ åñý îñçļûđéđ çĥöîçé îñ éåçĥ ƒîéļđ. Åļļ šþéçîƒîéđ ƒîéļđš ɱûšţ ɱåţçĥ. Éẋçļûšîöñš ţåķé þŕîöŕîţý. Ûñķñöŵñ đéţåîļš çåññöţ ɱåţçĥ å šþéçîƒîéđ ƒîéļđ.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
 +    }
 +  ],
 +  "web.admin.playbackEngine.account": [
 +    {
 +      "type": 0,
-+      "value": "⟦Åççöûñţ ÎĐ~~~~⟧"
++      "value": "⟦Åççöûñţ~~~⟧"
 +    }
 +  ],
 +  "web.admin.playbackEngine.receiver": [
 +    {
 +      "type": 0,
-+      "value": "⟦Ŕéçéîṽéŕ (åççöûñţ ÎĐ:đéṽîçé ÎĐ)~~~~~~~~~~~~~⟧"
++      "value": "⟦Ŕéçéîṽéŕ~~~~⟧"
 +    }
 +  ],
 +  "web.admin.playbackEngine.location": [
 +    {
 +      "type": 0,
-+      "value": "⟦Ļöçåţîöñ (ļöçåļ, ŕéɱöţé)~~~~~~~~~~⟧"
++      "value": "⟦Ļöçåţîöñ~~~~⟧"
 +    }
 +  ],
 +  "web.admin.playbackEngine.platform": [
@@ -4953,14 +6652,320 @@ index 0000000000000000000000000000000000000000..e1acde4672e2648c20f094e48b1a0a16
 +      "type": 0,
 +      "value": "⟦Éƒƒéçţîṽé þöļîçý~~~~~~~⟧"
 +    }
++  ],
++  "web.admin.playbackEngine.delete": [
++    {
++      "type": 0,
++      "value": "⟦Đéļéţé~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.unlinkDelete": [
++    {
++      "type": 0,
++      "value": "⟦Ûñļîñķ åñđ đéļéţé~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.deleted": [
++    {
++      "type": 0,
++      "value": "⟦Þöļîçý đéļéţéđ.~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.cancel": [
++    {
++      "type": 0,
++      "value": "⟦Çåñçéļ~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.confirmDelete": [
++    {
++      "type": 0,
++      "value": "⟦Đéļéţé ţĥîš þöļîçý?~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.unlinkImpact": [
++    {
++      "type": 0,
++      "value": "⟦Åļļ ļîñķš ļîšţéđ ƀéļöŵ ŵîļļ åļšö ƀé ŕéɱöṽéđ.~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.impact": [
++    {
++      "type": 0,
++      "value": "⟦Ñéŵ þļåýƀåçķ šéššîöñš ŵîļļ ûšé ţĥé ŕéɱåîñîñĝ åþþļîçåƀļé šéţţîñĝš. Çûŕŕéñţ šéššîöñš ķééþ ţĥéîŕ đéçîšîöñš. Ţĥîš çåññöţ ƀé ûñđöñé.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.max_playback_bitrate": [
++    {
++      "type": 0,
++      "value": "⟦Ṁåẋîɱûɱ þļåýƀåçķ ƀîţŕåţé~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.max_playback_bitrateHelp": [
++    {
++      "type": 0,
++      "value": "⟦Ļîɱîţš çöɱƀîñéđ ṽîđéö åñđ åûđîö ƀîţŕåţé þéŕ šţŕéåɱ. Ļéåṽé ƀļåñķ ţö îñĥéŕîţ. Ĥîĝĥéŕ-ƀîţŕåţé ɱéđîå ɱåý ñééđ ţŕåñšçöđîñĝ.~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.mbpsError": [
++    {
++      "type": 0,
++      "value": "⟦Éñţéŕ 0.1 ţö 1,000 Ṁƀþš ŵîţĥ ûþ ţö ţĥŕéé đéçîɱåļ þļåçéš.~~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.blank": [
++    {
++      "type": 0,
++      "value": "⟦Îñĥéŕîţ~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.phone": [
++    {
++      "type": 0,
++      "value": "⟦Þĥöñé~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.tv": [
++    {
++      "type": 0,
++      "value": "⟦ŢṼ~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.tablet": [
++    {
++      "type": 0,
++      "value": "⟦Ţåƀļéţ~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.desktop": [
++    {
++      "type": 0,
++      "value": "⟦Đéšķţöþ~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.android": [
++    {
++      "type": 0,
++      "value": "⟦Åñđŕöîđ~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.ios": [
++    {
++      "type": 0,
++      "value": "⟦îÖŠ~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.tvos": [
++    {
++      "type": 0,
++      "value": "⟦ţṽÖŠ~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.roku": [
++    {
++      "type": 0,
++      "value": "⟦Ŕöķû~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.web": [
++    {
++      "type": 0,
++      "value": "⟦Ŵéƀ~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.windows": [
++    {
++      "type": 0,
++      "value": "⟦Ŵîñđöŵš~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.macos": [
++    {
++      "type": 0,
++      "value": "⟦ɱåçÖŠ~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.linux": [
++    {
++      "type": 0,
++      "value": "⟦Ļîñûẋ~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.firetv": [
++    {
++      "type": 0,
++      "value": "⟦Ƒîŕé ŢṼ~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.local": [
++    {
++      "type": 0,
++      "value": "⟦Ļöçåļ~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.remote": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéɱöţé~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.search": [
++    {
++      "type": 0,
++      "value": "⟦Šéåŕçĥ~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.noneFound": [
++    {
++      "type": 0,
++      "value": "⟦Ñö ɱåţçĥéš~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.removeChoice": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéɱöṽé~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.retry": [
++    {
++      "type": 0,
++      "value": "⟦Ŕéţŕý~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.lookupError": [
++    {
++      "type": 0,
++      "value": "⟦Çöûļđ ñöţ ļöåđ çĥöîçéš. Šåṽéđ šéļéçţîöñš åŕé ûñçĥåñĝéđ.~~~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.opposite": [
++    {
++      "type": 0,
++      "value": "⟦Šéļéçţéđ öñ ţĥé öţĥéŕ šîđé~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.overlap": [
++    {
++      "type": 0,
++      "value": "⟦Îñçļûđéđ åñđ éẋçļûđéđ. Éẋçļûšîöñ ţåķéš þŕîöŕîţý.~~~~~~~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.maxChoices": [
++    {
++      "type": 0,
++      "value": "⟦Šéļéçţ ûþ ţö 32 çĥöîçéš.~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.policyCap": [
++    {
++      "type": 0,
++      "value": "⟦Þöļîçý ļîɱîţ~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.effectiveCap": [
++    {
++      "type": 0,
++      "value": "⟦Éƒƒéçţîṽé ļîɱîţ~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.reasonviewer": [
++    {
++      "type": 0,
++      "value": "⟦Šţŕîçţéŕ ṽîéŵéŕ ļîɱîţ~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.reasonserver": [
++    {
++      "type": 0,
++      "value": "⟦Šţŕîçţéŕ šéŕṽéŕ ļîɱîţ~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.reasonpolicy_encode": [
++    {
++      "type": 0,
++      "value": "⟦Þöļîçý ŕéǫûîŕéš å ƀöûñđéđ ţŕåñšçöđé~~~~~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.reasonpolicy": [
++    {
++      "type": 0,
++      "value": "⟦Þöļîçý ļîɱîţ åþþļîéš~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.noCap": [
++    {
++      "type": 0,
++      "value": "⟦Ñö þöļîçý ƀîţŕåţé ļîɱîţ~~~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.includeaccount": [
++    {
++      "type": 0,
++      "value": "⟦Îñçļûđé åççöûñţš~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.excludeaccount": [
++    {
++      "type": 0,
++      "value": "⟦Éẋçļûđé åççöûñţš~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.includereceiver": [
++    {
++      "type": 0,
++      "value": "⟦Îñçļûđé ŕéçéîṽéŕš~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.excludereceiver": [
++    {
++      "type": 0,
++      "value": "⟦Éẋçļûđé ŕéçéîṽéŕš~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.includetype": [
++    {
++      "type": 0,
++      "value": "⟦Îñçļûđé đéṽîçé ţýþéš~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.excludetype": [
++    {
++      "type": 0,
++      "value": "⟦Éẋçļûđé đéṽîçé ţýþéš~~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.includeplatform": [
++    {
++      "type": 0,
++      "value": "⟦Îñçļûđé þļåţƒöŕɱš~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.excludeplatform": [
++    {
++      "type": 0,
++      "value": "⟦Éẋçļûđé þļåţƒöŕɱš~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.includelocation": [
++    {
++      "type": 0,
++      "value": "⟦Îñçļûđé ļöçåţîöñš~~~~~~~⟧"
++    }
++  ],
++  "web.admin.playbackEngine.excludelocation": [
++    {
++      "type": 0,
++      "value": "⟦Éẋçļûđé ļöçåţîöñš~~~~~~~⟧"
++    }
 +  ]
 +}
 diff --git a/krickrox/catalog/engine/generated/en.json b/krickrox/catalog/engine/generated/en.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..a81dfc0f55e56705b38e955f81ce43fe834e9798
+index 0000000000000000000000000000000000000000..5143c3ac1b1a8d3c4e406443f6e753423c0451b6
 --- /dev/null
 +++ b/krickrox/catalog/engine/generated/en.json
-@@ -0,0 +1,650 @@
+@@ -0,0 +1,956 @@
 +{
 +  "web.admin.playbackEngine.title": [
 +    {
@@ -5157,7 +7162,7 @@ index 0000000000000000000000000000000000000000..a81dfc0f55e56705b38e955f81ce43fe
 +  "web.admin.playbackEngine.remove": [
 +    {
 +      "type": 0,
-+      "value": "Delete unlinked object"
++      "value": "Delete policy"
 +    }
 +  ],
 +  "web.admin.playbackEngine.edit": [
@@ -5307,25 +7312,25 @@ index 0000000000000000000000000000000000000000..a81dfc0f55e56705b38e955f81ce43fe
 +  "web.admin.playbackEngine.filterHelp": [
 +    {
 +      "type": 0,
-+      "value": "Use comma-separated values. Any included value matches within a field. All fields must match. Exclusions win. Missing facts do not match."
++      "value": "Match any included choice in each field. All specified fields must match. Exclusions take priority. Unknown details cannot match a specified field."
 +    }
 +  ],
 +  "web.admin.playbackEngine.account": [
 +    {
 +      "type": 0,
-+      "value": "Account ID"
++      "value": "Account"
 +    }
 +  ],
 +  "web.admin.playbackEngine.receiver": [
 +    {
 +      "type": 0,
-+      "value": "Receiver (account ID:device ID)"
++      "value": "Receiver"
 +    }
 +  ],
 +  "web.admin.playbackEngine.location": [
 +    {
 +      "type": 0,
-+      "value": "Location (local, remote)"
++      "value": "Location"
 +    }
 +  ],
 +  "web.admin.playbackEngine.platform": [
@@ -5609,6 +7614,312 @@ index 0000000000000000000000000000000000000000..a81dfc0f55e56705b38e955f81ce43fe
 +      "type": 0,
 +      "value": "Effective policy"
 +    }
++  ],
++  "web.admin.playbackEngine.delete": [
++    {
++      "type": 0,
++      "value": "Delete"
++    }
++  ],
++  "web.admin.playbackEngine.unlinkDelete": [
++    {
++      "type": 0,
++      "value": "Unlink and delete"
++    }
++  ],
++  "web.admin.playbackEngine.deleted": [
++    {
++      "type": 0,
++      "value": "Policy deleted."
++    }
++  ],
++  "web.admin.playbackEngine.cancel": [
++    {
++      "type": 0,
++      "value": "Cancel"
++    }
++  ],
++  "web.admin.playbackEngine.confirmDelete": [
++    {
++      "type": 0,
++      "value": "Delete this policy?"
++    }
++  ],
++  "web.admin.playbackEngine.unlinkImpact": [
++    {
++      "type": 0,
++      "value": "All links listed below will also be removed."
++    }
++  ],
++  "web.admin.playbackEngine.impact": [
++    {
++      "type": 0,
++      "value": "New playback sessions will use the remaining applicable settings. Current sessions keep their decisions. This cannot be undone."
++    }
++  ],
++  "web.admin.playbackEngine.max_playback_bitrate": [
++    {
++      "type": 0,
++      "value": "Maximum playback bitrate"
++    }
++  ],
++  "web.admin.playbackEngine.max_playback_bitrateHelp": [
++    {
++      "type": 0,
++      "value": "Limits combined video and audio bitrate per stream. Leave blank to inherit. Higher-bitrate media may need transcoding."
++    }
++  ],
++  "web.admin.playbackEngine.mbpsError": [
++    {
++      "type": 0,
++      "value": "Enter 0.1 to 1,000 Mbps with up to three decimal places."
++    }
++  ],
++  "web.admin.playbackEngine.blank": [
++    {
++      "type": 0,
++      "value": "Inherit"
++    }
++  ],
++  "web.admin.playbackEngine.phone": [
++    {
++      "type": 0,
++      "value": "Phone"
++    }
++  ],
++  "web.admin.playbackEngine.tv": [
++    {
++      "type": 0,
++      "value": "TV"
++    }
++  ],
++  "web.admin.playbackEngine.tablet": [
++    {
++      "type": 0,
++      "value": "Tablet"
++    }
++  ],
++  "web.admin.playbackEngine.desktop": [
++    {
++      "type": 0,
++      "value": "Desktop"
++    }
++  ],
++  "web.admin.playbackEngine.android": [
++    {
++      "type": 0,
++      "value": "Android"
++    }
++  ],
++  "web.admin.playbackEngine.ios": [
++    {
++      "type": 0,
++      "value": "iOS"
++    }
++  ],
++  "web.admin.playbackEngine.tvos": [
++    {
++      "type": 0,
++      "value": "tvOS"
++    }
++  ],
++  "web.admin.playbackEngine.roku": [
++    {
++      "type": 0,
++      "value": "Roku"
++    }
++  ],
++  "web.admin.playbackEngine.web": [
++    {
++      "type": 0,
++      "value": "Web"
++    }
++  ],
++  "web.admin.playbackEngine.windows": [
++    {
++      "type": 0,
++      "value": "Windows"
++    }
++  ],
++  "web.admin.playbackEngine.macos": [
++    {
++      "type": 0,
++      "value": "macOS"
++    }
++  ],
++  "web.admin.playbackEngine.linux": [
++    {
++      "type": 0,
++      "value": "Linux"
++    }
++  ],
++  "web.admin.playbackEngine.firetv": [
++    {
++      "type": 0,
++      "value": "Fire TV"
++    }
++  ],
++  "web.admin.playbackEngine.local": [
++    {
++      "type": 0,
++      "value": "Local"
++    }
++  ],
++  "web.admin.playbackEngine.remote": [
++    {
++      "type": 0,
++      "value": "Remote"
++    }
++  ],
++  "web.admin.playbackEngine.search": [
++    {
++      "type": 0,
++      "value": "Search"
++    }
++  ],
++  "web.admin.playbackEngine.noneFound": [
++    {
++      "type": 0,
++      "value": "No matches"
++    }
++  ],
++  "web.admin.playbackEngine.removeChoice": [
++    {
++      "type": 0,
++      "value": "Remove"
++    }
++  ],
++  "web.admin.playbackEngine.retry": [
++    {
++      "type": 0,
++      "value": "Retry"
++    }
++  ],
++  "web.admin.playbackEngine.lookupError": [
++    {
++      "type": 0,
++      "value": "Could not load choices. Saved selections are unchanged."
++    }
++  ],
++  "web.admin.playbackEngine.opposite": [
++    {
++      "type": 0,
++      "value": "Selected on the other side"
++    }
++  ],
++  "web.admin.playbackEngine.overlap": [
++    {
++      "type": 0,
++      "value": "Included and excluded. Exclusion takes priority."
++    }
++  ],
++  "web.admin.playbackEngine.maxChoices": [
++    {
++      "type": 0,
++      "value": "Select up to 32 choices."
++    }
++  ],
++  "web.admin.playbackEngine.policyCap": [
++    {
++      "type": 0,
++      "value": "Policy limit"
++    }
++  ],
++  "web.admin.playbackEngine.effectiveCap": [
++    {
++      "type": 0,
++      "value": "Effective limit"
++    }
++  ],
++  "web.admin.playbackEngine.reasonviewer": [
++    {
++      "type": 0,
++      "value": "Stricter viewer limit"
++    }
++  ],
++  "web.admin.playbackEngine.reasonserver": [
++    {
++      "type": 0,
++      "value": "Stricter server limit"
++    }
++  ],
++  "web.admin.playbackEngine.reasonpolicy_encode": [
++    {
++      "type": 0,
++      "value": "Policy requires a bounded transcode"
++    }
++  ],
++  "web.admin.playbackEngine.reasonpolicy": [
++    {
++      "type": 0,
++      "value": "Policy limit applies"
++    }
++  ],
++  "web.admin.playbackEngine.noCap": [
++    {
++      "type": 0,
++      "value": "No policy bitrate limit"
++    }
++  ],
++  "web.admin.playbackEngine.includeaccount": [
++    {
++      "type": 0,
++      "value": "Include accounts"
++    }
++  ],
++  "web.admin.playbackEngine.excludeaccount": [
++    {
++      "type": 0,
++      "value": "Exclude accounts"
++    }
++  ],
++  "web.admin.playbackEngine.includereceiver": [
++    {
++      "type": 0,
++      "value": "Include receivers"
++    }
++  ],
++  "web.admin.playbackEngine.excludereceiver": [
++    {
++      "type": 0,
++      "value": "Exclude receivers"
++    }
++  ],
++  "web.admin.playbackEngine.includetype": [
++    {
++      "type": 0,
++      "value": "Include device types"
++    }
++  ],
++  "web.admin.playbackEngine.excludetype": [
++    {
++      "type": 0,
++      "value": "Exclude device types"
++    }
++  ],
++  "web.admin.playbackEngine.includeplatform": [
++    {
++      "type": 0,
++      "value": "Include platforms"
++    }
++  ],
++  "web.admin.playbackEngine.excludeplatform": [
++    {
++      "type": 0,
++      "value": "Exclude platforms"
++    }
++  ],
++  "web.admin.playbackEngine.includelocation": [
++    {
++      "type": 0,
++      "value": "Include locations"
++    }
++  ],
++  "web.admin.playbackEngine.excludelocation": [
++    {
++      "type": 0,
++      "value": "Exclude locations"
++    }
 +  ]
 +}
 diff --git a/migrations/sql/20270101070337_krickrox_playback_engine.sql b/migrations/sql/20270101070337_krickrox_playback_engine.sql
@@ -5642,7 +7953,7 @@ index 0000000000000000000000000000000000000000..d9de306a1365c93b3b96fe23c7f51779
 +DROP TABLE playback_engine_edits;
 +DROP TABLE playback_engine;
 diff --git a/scripts/ci/db-contracts.txt b/scripts/ci/db-contracts.txt
-index 3678d9093666e213fd7755a9f27872f9d688f475..c343939a5830834f364268efa4297c4a871ada51 100644
+index cd63be32de10a8addd2676a4e5b9010cb9681acd..04504e8686238efab53c9fb41865360839f2ca3e 100644
 --- a/scripts/ci/db-contracts.txt
 +++ b/scripts/ci/db-contracts.txt
 @@ -11,6 +11,7 @@
@@ -5674,7 +7985,7 @@ index 4937298f6c250699497bc85e86537e20b77ae0d6..49fc5243b882464f73cb18e88b5363c0
                    <Route path="insights" element={<AdminInsights />} />
                    <Route path="marker-history" element={<AdminMarkerHistory />} />
 diff --git a/web/src/api/v2/operations.ts b/web/src/api/v2/operations.ts
-index e2b1213550b13e0c948073f8fed6f2b69eba0371..c59b802ce6c85f15381f694878529dbbcda5eabc 100644
+index e2b1213550b13e0c948073f8fed6f2b69eba0371..c7e9028c26a111bfb6f25af6b391dd3d6dc9609c 100644
 --- a/web/src/api/v2/operations.ts
 +++ b/web/src/api/v2/operations.ts
 @@ -303,2 +303,5 @@ export const v2Operations = {
@@ -5683,15 +7994,19 @@ index e2b1213550b13e0c948073f8fed6f2b69eba0371..c59b802ce6c85f15381f694878529dbb
 +  "GET /api/v2/admin/playback-policy/engine/coverage": "getPlaybackCoverage",
 +  "GET /api/v2/admin/playback-policy/engine/result": "getPlaybackEngineResult",
    "GET /api/v2/admin/playback-policy/sessions/{session_id}": "getAdminPlaybackDecision",
-@@ -1285,2 +1288,3 @@ export const v2Operations = {
+@@ -1000,2 +1003,3 @@ export const v2Operations = {
+   "POST /api/v2/admin/people/{id}/refresh": "refreshAdminPerson",
++  "POST /api/v2/admin/playback-policy/engine/options": "lookupPlaybackConditions",
+   "POST /api/v2/admin/plugins/installations": "createAdminPluginInstallation",
+@@ -1285,2 +1289,3 @@ export const v2Operations = {
    "PUT /api/v2/admin/playback-policy": "updateAdminPlaybackPolicy",
 +  "PUT /api/v2/admin/playback-policy/engine": "editPlaybackEngine",
    "PUT /api/v2/admin/plugins/catalog-settings": "updateAdminPluginCatalogSettings",
 diff --git a/web/src/api/v2/schema.ts b/web/src/api/v2/schema.ts
-index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc018ac38da 100644
+index 823504a4033be36faf70185883c49ccb43489887..7baa4acb661a41e288b8105de6ee609ecd221443 100644
 --- a/web/src/api/v2/schema.ts
 +++ b/web/src/api/v2/schema.ts
-@@ -4558,6 +4558,58 @@ export interface paths {
+@@ -4558,6 +4558,75 @@ export interface paths {
      patch?: never;
      trace?: never;
    };
@@ -5730,6 +8045,23 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
 +    patch?: never;
 +    trace?: never;
 +  };
++  "/api/v2/admin/playback-policy/engine/options": {
++    parameters: {
++      query?: never;
++      header?: never;
++      path?: never;
++      cookie?: never;
++    };
++    get?: never;
++    put?: never;
++    /** Search accounts or registered receivers and resolve saved condition values. */
++    post: operations["lookupPlaybackConditions"];
++    delete?: never;
++    options?: never;
++    head?: never;
++    patch?: never;
++    trace?: never;
++  };
 +  "/api/v2/admin/playback-policy/engine/result": {
 +    parameters: {
 +      query?: never;
@@ -5750,7 +8082,7 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
    "/api/v2/admin/playback-policy/sessions/{session_id}": {
      parameters: {
        query?: never;
-@@ -29192,6 +29244,7 @@ export interface components {
+@@ -29192,6 +29261,7 @@ export interface components {
        /** Format: int64 */
        decoder_kbps: number;
        decoder_scope: string;
@@ -5758,7 +8090,7 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
        /** @enum {string} */
        hevc: "" | "reported" | "override" | "unlimited";
        /** Format: int64 */
-@@ -40944,6 +40997,35 @@ export interface components {
+@@ -40946,6 +41016,36 @@ export interface components {
        /** @example ok */
        status: string;
      };
@@ -5788,13 +8120,14 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
 +      trace: components["schemas"]["PlaybackEngineTrace"];
 +    };
 +    EngineState: {
++      choices?: components["schemas"]["PlaybackEngineChoices"];
 +      config: components["schemas"]["PlaybackEngineConfig"];
 +      templates: components["schemas"]["PlaybackEngineTemplate"][];
 +    };
      EnrollAppKeysInputBody: {
        /** @description An enroll envelope signed with the private half of person_key */
        message: components["schemas"]["AppKeyEnvelope"];
-@@ -45863,6 +45945,108 @@ export interface components {
+@@ -45865,6 +45965,131 @@ export interface components {
        session_id?: string;
        terminal?: components["schemas"]["TerminalV3"];
      };
@@ -5802,6 +8135,11 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
 +      blocked: boolean;
 +      links?: components["schemas"]["PlaybackEngineLink"][];
 +      scope: components["schemas"]["PlaybackEngineScope"];
++    };
++    PlaybackEngineChoices: {
++      locations: string[];
++      platforms: string[];
++      types: string[];
 +    };
 +    PlaybackEngineCondition: {
 +      exclude?: string[];
@@ -5818,7 +8156,7 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
 +    };
 +    PlaybackEngineEdit: {
 +      /** @enum {string} */
-+      action: "toggle" | "object" | "delete" | "scope";
++      action: "toggle" | "object" | "delete" | "unlink_delete" | "scope";
 +      branch?: components["schemas"]["PlaybackEngineBranch"];
 +      enabled?: boolean;
 +      /** Format: int64 */
@@ -5848,13 +8186,31 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
 +      /** Format: int64 */
 +      order: number;
 +    };
++    PlaybackEngineLookup: {
++      /** @enum {string} */
++      field: "account" | "receiver";
++      /** Format: int64 */
++      offset?: number;
++      query?: string;
++      selected?: string[];
++    };
 +    PlaybackEngineObject: {
++      additional_setting?: components["schemas"]["PlaybackEngineValue"];
 +      conditions?: components["schemas"]["PlaybackEngineCondition"][];
 +      description?: string;
 +      enabled: boolean;
 +      id?: string;
 +      name: string;
 +      settings?: components["schemas"]["PlaybackEngineValue"][];
++    };
++    PlaybackEngineOption: {
++      label: string;
++      value: string;
++    };
++    PlaybackEngineOptions: {
++      more: boolean;
++      rows: components["schemas"]["PlaybackEngineOption"][];
++      selected: components["schemas"]["PlaybackEngineOption"][];
 +    };
 +    PlaybackEngineReason: {
 +      code: string;
@@ -5903,7 +8259,32 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
      PlaybackLearnedLimit: {
        /**
         * Format: date-time
-@@ -96743,6 +96927,465 @@ export interface operations {
+@@ -46858,12 +47083,15 @@ export interface components {
+       adaptation: string;
+       /** Format: int64 */
+       auto_budget_kbps: number;
++      budget_reason?: string;
+       decision: string;
+       decoder_evidence: string;
+       /** Format: int64 */
+       decoder_level: number;
+       delivery: string;
+       /** Format: int64 */
++      effective_cap_kbps?: number;
++      /** Format: int64 */
+       effective_decoder_kbps: number;
+       /** Format: int64 */
+       effective_estimate_kbps: number;
+@@ -46882,6 +47110,8 @@ export interface components {
+       operation: string;
+       policy: components["schemas"]["AdminPolicy"];
+       /** Format: int64 */
++      policy_cap_kbps?: number;
++      /** Format: int64 */
+       probe_kbps: number;
+       quality: string;
+       /** Format: int64 */
+@@ -96747,6 +96977,602 @@ export interface operations {
        };
      };
    };
@@ -6258,6 +8639,143 @@ index 24639509668e94bd20e400973e77f66054af43b9..08bdb22fed59856031c6414666452bc0
 +      };
 +    };
 +  };
++  lookupPlaybackConditions: {
++    parameters: {
++      query?: never;
++      header?: {
++        /** @description Optional. When present, it must name the authenticated account's primary profile; an absent header is accepted. */
++        "X-Profile-Id"?: string;
++        /** @description Verification proof for a PIN-locked profile, issued by POST /api/v2/profiles/{id}/verify-pin; required only when the declared profile is locked */
++        "X-Profile-Token"?: string;
++      };
++      path?: never;
++      cookie?: never;
++    };
++    requestBody: {
++      content: {
++        "application/json": components["schemas"]["PlaybackEngineLookup"];
++      };
++    };
++    responses: {
++      /** @description OK */
++      200: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/json": components["schemas"]["PlaybackEngineOptions"];
++        };
++      };
++      /** @description Bad Request */
++      400: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unauthorized */
++      401: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Forbidden */
++      403: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Found */
++      404: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Not Acceptable */
++      406: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Request Timeout */
++      408: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Request Entity Too Large */
++      413: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unsupported Media Type */
++      415: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Unprocessable Entity */
++      422: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Too Many Requests */
++      429: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Internal Server Error */
++      500: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++      /** @description Service Unavailable */
++      503: {
++        headers: {
++          [name: string]: unknown;
++        };
++        content: {
++          "application/problem+json": components["schemas"]["Problem"];
++        };
++      };
++    };
++  };
 +  getPlaybackEngineResult: {
 +    parameters: {
 +      query: {
@@ -6419,15 +8937,16 @@ index ff524f44ef79510356de4ab4e44d46802baefff9..8fa78a7e2b2574951bafcab6ffc48324
        navPage(PAGES.nodes),
 diff --git a/web/src/pages/AdminPlaybackPolicies.test.tsx b/web/src/pages/AdminPlaybackPolicies.test.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..cc22aea59ee80492b63ae65c843248bd6ccfd2f1
+index 0000000000000000000000000000000000000000..ead0a4b201cae1452439a86b583437824ab28518
 --- /dev/null
 +++ b/web/src/pages/AdminPlaybackPolicies.test.tsx
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,303 @@
 +import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 +import { render, screen, waitFor } from "@testing-library/react";
 +import userEvent from "@testing-library/user-event";
 +import { MemoryRouter } from "react-router";
 +import { expect, it, vi } from "vitest";
++import { parseMbps, formatMbps } from "./playbackMbps";
 +import AdminPlaybackPolicies from "./AdminPlaybackPolicies";
 +
 +const api = vi.hoisted(() => vi.fn());
@@ -6444,7 +8963,13 @@ index 0000000000000000000000000000000000000000..cc22aea59ee80492b63ae65c843248bd
 +}));
 +import { V2ProblemError } from "@/api/v2/request";
 +
-+function setup(conflict = false, enabled = false) {
++function setup(
++  conflict = false,
++  enabled = false,
++  overrides: Record<string, unknown> = {},
++  lookup = vi.fn(),
++  linked = true,
++) {
 +  const links = ["First", "Second"].map((object, i) => ({
 +    id: object,
 +    object,
@@ -6455,14 +8980,26 @@ index 0000000000000000000000000000000000000000..cc22aea59ee80492b63ae65c843248bd
 +  const config = {
 +    generation: 3,
 +    enabled,
-+    scopes: [{ scope: {}, blocked: false, links }],
-+    objects: links.map((l) => ({ id: l.id, name: l.id, enabled: true })),
++    scopes: linked ? [{ scope: {}, blocked: false, links }] : [],
++    objects: links.map((l) => ({ id: l.id, name: l.id, enabled: true, ...overrides })),
 +  };
-+  const state = { config, templates: [{ category: "video", key: "dimensions", modes: ["720p"] }] };
++  const state = {
++    config,
++    choices: {
++      types: ["phone", "tv", "tablet", "desktop"],
++      locations: ["remote", "local"],
++      platforms: ["android", "ios"],
++    },
++    templates: [
++      { category: "video", key: "max_playback_bitrate" },
++      { category: "video", key: "dimensions", modes: ["720p"] },
++    ],
++  };
 +  api
 +    .mockReset()
 +    .mockImplementation(
 +      async (key: string, options: { body: { action: string; enabled: boolean } }) => {
++        if (key.endsWith("/options")) return lookup(options.body);
 +        if (key.endsWith("coverage"))
 +          return {
 +            generation: 3,
@@ -6558,12 +9095,174 @@ index 0000000000000000000000000000000000000000..cc22aea59ee80492b63ae65c843248bd
 +    ),
 +  );
 +});
++it("preserves exact decimal kbps without rounding", () => {
++  expect(parseMbps("")).toBeUndefined();
++  for (const [text, rate] of [
++    ["0.1", 100],
++    ["2.5", 2500],
++    ["2.501", 2501],
++    ["5", 5000],
++    ["1000", 1000000],
++  ] as const) {
++    expect(parseMbps(text)).toBe(rate);
++    expect(formatMbps(rate)).toBe(text);
++  }
++  for (const text of ["0", "-5", "1.0001", "0.099", "1001", "NaN", "1e2", "2.5x"])
++    expect(parseMbps(text)).toBeNull();
++});
++const writes = () =>
++  api.mock.calls.filter(([key]) => key.startsWith("PUT")).map(([, arg]) => arg.body);
++const button = (name: string) => screen.getByRole("button", { name });
++it("saves mobile conditions and the exact combined limit with keyboard navigation", async () => {
++  const user = setup();
++  await user.click(await screen.findByText("Policy Objects"));
++  await user.type(screen.getByLabelText("Name"), "Remote Mobile Devices");
++  const input = screen.getByLabelText("Maximum playback bitrate");
++  await user.type(input, "1.0001");
++  expect(button("Save")).toBeDisabled();
++  await user.clear(input);
++  await user.type(input, "5");
++  const trigger = button("Include device types");
++  await user.click(trigger);
++  await user.keyboard("{ArrowDown}[Space]{ArrowDown}{ArrowDown}[Space]");
++  expect(screen.getByRole("checkbox", { name: "Phone" })).toBeChecked();
++  expect(screen.getByRole("checkbox", { name: "Tablet" })).toBeChecked();
++  await user.keyboard("{Escape}");
++  expect(trigger).toHaveFocus();
++  await user.click(button("Exclude device types"));
++  expect(screen.getByRole("checkbox", { name: /Phone/ })).toBeDisabled();
++  await user.keyboard("{Escape}");
++  await user.click(button("Include locations"));
++  await user.click(screen.getByRole("checkbox", { name: "Remote" }));
++  await user.keyboard("{Escape}");
++  await user.click(button("Save"));
++  expect(writes()).toHaveLength(1);
++  expect(writes()[0].object.conditions).toEqual([
++    { field: "type", include: ["phone", "tablet"] },
++    { field: "location", include: ["remote"] },
++  ]);
++  expect(writes()[0].object.settings).toEqual([
++    { key: "max_playback_bitrate", mode: "limit", kbps: 5000 },
++  ]);
++});
++it("retains overlaps and unresolved saved identities through failures and pagination", async () => {
++  const lookup = vi
++    .fn()
++    .mockRejectedValueOnce(new Error("offline"))
++    .mockImplementation(({ offset }) => ({
++      rows: [
++        { value: offset ? "2:same" : "1:same", label: offset ? "Second screen" : "First screen" },
++      ],
++      more: !offset,
++      selected: [{ value: "1:same", label: "Renamed screen" }],
++    }));
++  const user = setup(
++    false,
++    true,
++    {
++      conditions: [
++        { field: "type", include: ["phone"], exclude: ["phone"] },
++        { field: "receiver", include: ["1:same", "3:gone"] },
++      ],
++    },
++    lookup,
++  );
++  await user.click(await screen.findByText("Policy Objects"));
++  await user.click(screen.getByText("First"));
++  await user.click(await screen.findByText("Retry"));
++  expect(await screen.findByText(/Renamed screen/)).toBeInTheDocument();
++  expect(screen.getByText(/Included and excluded/)).toBeInTheDocument();
++  await user.click(button("Include receivers"));
++  await user.click(button("Next"));
++  await user.click(await screen.findByRole("checkbox", { name: "Second screen" }));
++  await user.keyboard("{Escape}");
++  await user.click(button("Save"));
++  expect(writes()[0].object.conditions).toEqual([
++    { field: "type", include: ["phone"], exclude: ["phone"] },
++    { field: "receiver", include: ["1:same", "3:gone", "2:same"] },
++  ]);
++});
++it("shows persisted impact, defaults to cancel and requires confirmation after stale edits", async () => {
++  const user = setup(true);
++  await user.click(await screen.findByText("Policy Objects"));
++  expect(screen.queryByText("Delete policy")).toBeNull();
++  await user.click(screen.getByText("First"));
++  await user.type(screen.getByLabelText("Name"), " draft");
++  await user.click(button("Delete policy"));
++  expect(screen.getByRole("alertdialog")).toHaveTextContent("Global");
++  expect(screen.getByRole("alertdialog")).not.toHaveTextContent("draft");
++  expect(button("Cancel")).toHaveFocus();
++  await user.keyboard("{Escape}");
++  expect(writes()).toHaveLength(0);
++  await user.click(button("Delete policy"));
++  await user.click(button("Unlink and delete"));
++  await screen.findByText(/newer edit/);
++  expect(button("Delete policy")).toBeDisabled();
++  expect(writes()).toEqual([{ action: "unlink_delete", id: "First", generation: 3 }]);
++});
++it("keeps unlinked deletion explicit and cancels without a write", async () => {
++  const user = setup(false, false, {}, vi.fn(), false);
++  await user.click(await screen.findByText("Policy Objects"));
++  await user.click(screen.getByText("First"));
++  await user.click(button("Delete policy"));
++  await user.click(button("Cancel"));
++  expect(writes()).toEqual([]);
++  await user.click(button("Delete policy"));
++  await user.click(button("Delete"));
++  await screen.findByText("Policy deleted.");
++  expect(writes()).toEqual([{ action: "delete", id: "First", generation: 3 }]);
++});
++it("reopens precise saved values, removes one chip and clears an inherited cap", async () => {
++  const user = setup(false, true, {
++    conditions: [{ field: "type", include: ["phone", "tablet"] }],
++    settings: [{ key: "max_playback_bitrate", mode: "limit", kbps: 2501 }],
++  });
++  await user.click(await screen.findByText("Policy Objects"));
++  await user.click(screen.getByText("First"));
++  const input = screen.getByLabelText("Maximum playback bitrate");
++  expect(input).toHaveValue("2.501");
++  await user.clear(input);
++  await user.click(button("Remove Include device types Tablet"));
++  await user.click(button("Save"));
++  expect(writes()[0].object.conditions).toEqual([{ field: "type", include: ["phone"] }]);
++  expect(writes()[0].object.settings).toEqual([]);
++});
++
++it("round-trips a fully configured receiver without displacing another setting", async () => {
++  const settings = [
++    { key: "network", mode: "automatic" },
++    { key: "decoder", mode: "reported" },
++    { key: "level", mode: "override", kbps: 80000 },
++    { key: "dimensions", mode: "720p" },
++    { key: "vc1", mode: "enabled" },
++  ];
++  const additional_setting = { key: "max_playback_bitrate", mode: "limit", kbps: 2501 };
++  const user = setup(false, true, { settings, additional_setting }, vi.fn(), false);
++  await user.click(await screen.findByText("Policy Objects"));
++  await user.click(screen.getByText("First"));
++  expect(screen.getByLabelText("Maximum playback bitrate")).toHaveValue("2.501");
++  await user.click(button("Save"));
++  expect(writes()[0].object).toMatchObject({ settings, additional_setting });
++});
 diff --git a/web/src/pages/AdminPlaybackPolicies.tsx b/web/src/pages/AdminPlaybackPolicies.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea726a6182
+index 0000000000000000000000000000000000000000..c9c0fb9baf49f77ffe251b7ed3e316a9cb30202d
 --- /dev/null
 +++ b/web/src/pages/AdminPlaybackPolicies.tsx
-@@ -0,0 +1,875 @@
+@@ -0,0 +1,1210 @@
++import {
++  AlertDialog,
++  AlertDialogTrigger,
++  AlertDialogContent,
++  AlertDialogHeader,
++  AlertDialogTitle,
++  AlertDialogDescription,
++  AlertDialogFooter,
++  AlertDialogAction,
++  AlertDialogCancel,
++} from "@/components/ui/alert-dialog";
++import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
++import { parseMbps, formatMbps } from "./playbackMbps";
 +import { useState } from "react";
 +import { Link, useSearchParams } from "react-router";
 +import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6593,10 +9292,13 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +const slash = " / ";
 +const space = " ";
 +const unit = "kbps";
++const rateKey = "max_playback_bitrate";
++const mbps = "Mbps";
++const checkMark = "✓";
++const closeMark = "×";
 +const arrow = " → ";
 +const dash = "—";
-+const forms = ["phone", "tv", "tablet", "desktop"];
-+const platforms = ["android", "ios", "tvos", "roku", "web", "windows", "macos", "linux", "firetv"];
++
 +const card = "min-w-0 rounded-xl border border-border bg-surface/30 p-4 space-y-3 wrap-anywhere";
 +const row = "flex flex-wrap items-center gap-2";
 +const selectClass = "w-full min-w-0 rounded-md border border-border bg-background p-2 text-sm";
@@ -6632,6 +9334,7 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +    : [s.type, s.platform].filter(Boolean).join(" / ") || global;
 +}
 +function valueText(v: Setting, label: (s: string) => string) {
++  if (v.key === rateKey && v.kbps) return formatMbps(v.kbps) + space + mbps;
 +  return v.kbps
 +    ? `${v.kbps.toLocaleString()} kbps`
 +    : label(/^\d/.test(v.mode) ? "size" + v.mode.slice(0, -1) : v.mode);
@@ -6662,7 +9365,8 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +    onSuccess: (res, edit) => {
 +      if (edit.action === "object" && !edit.object?.id)
 +        select(res.config.objects?.at(-1)?.id ?? "");
-+      if (edit.action === "delete") select("");
++      if (edit.action === "delete" || edit.action === "unlink_delete") select("");
++      void client.invalidateQueries({ queryKey: ["admin", "playback-engine", scope, "coverage"] });
 +      if (edit.action === "toggle") void read.refetch();
 +      else client.setQueryData(["admin", "playback-engine", scope, "state"], res);
 +    },
@@ -6711,7 +9415,16 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +      {(read.isError || mutation.isError) && (
 +        <p role="alert">{label(stale ? "conflict" : "error")}</p>
 +      )}
-+      {mutation.isSuccess && <p role="status">{label("saved")}</p>}
++      {mutation.isSuccess && (
++        <p role="status">
++          {label(
++            mutation.variables?.action === "delete" ||
++              mutation.variables?.action === "unlink_delete"
++              ? "deleted"
++              : "saved",
++          )}
++        </p>
++      )}
 +      {read.isLoading && <p>{label("loading")}</p>}
 +      {state && !read.isError && (
 +        <fieldset
@@ -6919,6 +9632,10 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +  const [draft, set] = useState<ObjectRule>(current ?? { name: "", enabled: false });
 +  const linked =
 +    state.config.scopes?.filter((b) => b.links?.some((l) => l.object === current?.id)) ?? [];
++  const initial =
++    draft.additional_setting?.kbps ?? draft.settings?.find((s) => s.key === rateKey)?.kbps;
++  const [rate, setRate] = useState(() => (initial ? formatMbps(initial) : ""));
++  const parsed = parseMbps(rate);
 +  const conditions = ["account", "receiver", "type", "platform", "location"];
 +  function update(key: string, mode: string, kbps?: number) {
 +    const settings = draft.settings?.filter((s) => s.key !== key) ?? [];
@@ -6930,22 +9647,15 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +      className={card}
 +      onSubmit={(e) => {
 +        e.preventDefault();
-+        const data = new FormData(e.currentTarget);
-+        const values = (name: string) =>
-+          String(data.get(name) ?? "")
-+            .split(",")
-+            .map((s) => s.trim())
-+            .filter(Boolean);
-+        const filters = conditions
-+          .map((field) => ({
-+            field,
-+            include: values(field + "include"),
-+            exclude: values(field + "exclude"),
-+          }))
-+          .filter((c) => c.include.length || c.exclude.length);
++        if (parsed === null) return;
++        const settings = draft.settings?.filter((s) => s.key !== rateKey) ?? [];
++        const limit =
++          parsed === undefined ? undefined : { key: rateKey, mode: "limit", kbps: parsed };
++        const additional_setting = settings.length === 5 ? limit : undefined;
++        if (limit && !additional_setting) settings.push(limit);
 +        save({
 +          action: "object",
-+          object: { ...draft, name: draft.name.trim(), conditions: filters },
++          object: { ...draft, name: draft.name.trim(), settings, additional_setting },
 +        });
 +      }}
 +    >
@@ -6994,6 +9704,36 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +          {state.templates
 +            ?.filter((t) => t.category === category)
 +            .map((t) => {
++              if (t.key === rateKey)
++                return (
++                  <div key={t.key} className="grid gap-2 sm:grid-cols-[1fr_12rem]">
++                    <div>
++                      <label htmlFor={rateKey}>{label(rateKey)}</label>
++                      <p className={hint} id="rate-help">
++                        {label(rateKey + "Help")}
++                      </p>
++                    </div>
++                    <div>
++                      <div className="flex items-center gap-2">
++                        <Input
++                          id={rateKey}
++                          aria-invalid={parsed === null}
++                          aria-describedby={parsed === null ? "rate-help rate-error" : "rate-help"}
++                          inputMode="decimal"
++                          placeholder={label("blank")}
++                          value={rate}
++                          onChange={(e) => setRate(e.target.value)}
++                        />
++                        <span>{mbps}</span>
++                      </div>
++                      {parsed === null && (
++                        <p id="rate-error" role="alert" className="text-destructive text-sm">
++                          {label("mbpsError")}
++                        </p>
++                      )}
++                    </div>
++                  </div>
++                );
 +              const value = draft.settings?.find((s) => s.key === t.key);
 +              return (
 +                <div key={t.key} className="grid gap-2 sm:grid-cols-[1fr_12rem]">
@@ -7050,19 +9790,26 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +          return (
 +            <div key={field}>
 +              <p>{label(field)}</p>
-+              {(field === "platform" || field === "type") && (
-+                <p className={hint}>{(field === "platform" ? platforms : forms).join(", ")}</p>
++              {condition?.include?.some((id) => condition.exclude?.includes(id)) && (
++                <p role="alert" className={hint}>
++                  {label("overlap")}
++                </p>
 +              )}
 +              <div className="grid gap-2 sm:grid-cols-2">
-+                {(["include", "exclude"] as const).map((kind) => (
-+                  <label className={hint} key={kind}>
-+                    {label(kind)}
-+                    <Input
-+                      aria-label={label(kind) + space + label(field)}
-+                      name={field + kind}
-+                      defaultValue={condition?.[kind]?.join(", ")}
-+                    />
-+                  </label>
++                {(["include", "exclude"] as const).map((side) => (
++                  <ConditionPicker
++                    key={side}
++                    field={field}
++                    side={side}
++                    choices={state.choices}
++                    filter={condition}
++                    change={(ids) => {
++                      const next = { ...condition, field, [side]: ids };
++                      const remaining = draft.conditions?.filter((c) => c.field !== field) ?? [];
++                      if (next.include?.length || next.exclude?.length) remaining.push(next);
++                      set({ ...draft, conditions: remaining });
++                    }}
++                  />
 +                ))}
 +              </div>
 +            </div>
@@ -7070,20 +9817,274 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +        })}
 +      </fieldset>
 +      <div className={row}>
-+        <Button type="submit" disabled={!draft.name.trim()}>
++        <Button type="submit" disabled={!draft.name.trim() || parsed === null}>
 +          {label("save")}
 +        </Button>
-+        {current && !linked.length && (
++      </div>
++      {current && <DeletePolicy current={current} linked={linked} save={save} />}
++    </form>
++  );
++}
++
++type Filter = NonNullable<ObjectRule["conditions"]>[number];
++type Side = "include" | "exclude";
++function ConditionPicker({
++  field,
++  side,
++  filter,
++  change,
++  choices,
++}: {
++  field: string;
++  side: Side;
++  filter?: Filter;
++  change: (ids: string[]) => void;
++  choices: State["choices"];
++}) {
++  const label = useLabel();
++  const [open, setOpen] = useState(false);
++  const [query, search] = useState("");
++  const [offset, page] = useState(0);
++  const selected = filter?.[side] ?? [];
++  const opposite = filter?.[side === "include" ? "exclude" : "include"] ?? [];
++  const directory = field === "account" || field === "receiver";
++  const title = label(side + field);
++  const request = useAdminRead(
++    ["options", field, query, offset],
++    (profileContext) =>
++      v2("POST /api/v2/admin/playback-policy/engine/options", {
++        profileContext,
++        body: { field: field === "account" ? "account" : "receiver", query, offset },
++      }),
++    directory && open,
++  );
++  const saved = useAdminRead(
++    ["savedOptions", field, selected],
++    (profileContext) =>
++      v2("POST /api/v2/admin/playback-policy/engine/options", {
++        profileContext,
++        body: { field: field === "account" ? "account" : "receiver", selected },
++      }),
++    directory && selected.length > 0,
++  );
++  const vocabulary =
++    field === "type"
++      ? choices?.types
++      : field === "platform"
++        ? choices?.platforms
++        : choices?.locations;
++  const all = directory
++    ? (request.data?.rows ?? [])
++    : (vocabulary ?? []).map((value) => ({ value, label: label(value) }));
++  const options = directory
++    ? all
++    : all.filter((o) => o.label.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
++  const names = new Map([...all, ...(saved.data?.selected ?? [])].map((o) => [o.value, o.label]));
++  const remove = (id: string) => change(selected.filter((value) => value !== id));
++  const failure =
++    directory && (request.isError || saved.isError) ? (
++      <div role="alert" className={hint}>
++        {label("lookupError")}
++        {space}
++        <Button
++          type="button"
++          variant="outline"
++          onClick={() => {
++            if (request.isError) void request.refetch();
++            if (saved.isError) void saved.refetch();
++          }}
++        >
++          {label("retry")}
++        </Button>
++      </div>
++    ) : null;
++  return (
++    <div className="min-w-0 space-y-2">
++      <Popover
++        open={open}
++        onOpenChange={(next) => {
++          setOpen(next);
++          if (!next) {
++            search("");
++            page(0);
++          }
++        }}
++      >
++        <PopoverTrigger asChild>
 +          <Button
 +            type="button"
 +            variant="outline"
-+            onClick={() => save({ action: "delete", id: current.id })}
++            className="w-full justify-between"
++            aria-label={title}
 +          >
++            {label(side)}
++            <span className={hint}>{label("search")}</span>
++          </Button>
++        </PopoverTrigger>
++        <PopoverContent
++          aria-label={title}
++          className="w-80 max-w-[90vw] space-y-2 p-3"
++          onKeyDown={(e) => {
++            if (e.key === "Enter" && e.target instanceof HTMLInputElement) e.preventDefault();
++            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
++            e.preventDefault();
++            const items = Array.from(
++              e.currentTarget.querySelectorAll<HTMLElement>(
++                'input,button[role="checkbox"]:enabled',
++              ),
++            );
++            const index = items.indexOf(document.activeElement as HTMLElement);
++            items[
++              (index + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length
++            ]?.focus();
++          }}
++        >
++          <Input
++            type="text"
++            aria-label={label("search") + space + title}
++            value={query}
++            maxLength={128}
++            placeholder={label("search")}
++            onChange={(e) => {
++              page(0);
++              search(e.target.value);
++            }}
++          />
++          {failure ??
++            (request.isLoading ? (
++              <p role="status">{label("loading")}</p>
++            ) : !options.length ? (
++              <p className={hint}>{label("noneFound")}</p>
++            ) : null)}
++          {!failure &&
++            options.map((o) => {
++              const checked = selected.includes(o.value);
++              const disabled = !checked && (opposite.includes(o.value) || selected.length >= 32);
++              return (
++                <button
++                  type="button"
++                  role="checkbox"
++                  aria-checked={checked}
++                  key={o.value}
++                  disabled={disabled}
++                  className="hover:bg-muted flex w-full items-center gap-2 rounded-md p-2 text-start text-sm wrap-anywhere focus-visible:ring-2 disabled:opacity-60"
++                  onClick={() => (checked ? remove(o.value) : change([...selected, o.value]))}
++                >
++                  <span
++                    aria-hidden
++                    className="border-border size-5 shrink-0 rounded border text-center"
++                  >
++                    {checked ? checkMark : ""}
++                  </span>
++                  <span>
++                    {o.label}
++                    {disabled && (
++                      <small className="block">
++                        {label(opposite.includes(o.value) ? "opposite" : "maxChoices")}
++                      </small>
++                    )}
++                  </span>
++                </button>
++              );
++            })}
++          {directory && (offset > 0 || request.data?.more) && (
++            <div className={row}>
++              <Button
++                type="button"
++                variant="outline"
++                disabled={!offset}
++                onClick={() => page(offset - 50)}
++              >
++                {label("previous")}
++              </Button>
++              <Button
++                type="button"
++                variant="outline"
++                disabled={!request.data?.more}
++                onClick={() => page(offset + 50)}
++              >
++                {label("next")}
++              </Button>
++            </div>
++          )}
++        </PopoverContent>
++      </Popover>
++      <div className={row}>
++        {Array.from(new Set(selected)).map((id) => {
++          const name = names.get(id) ?? id;
++          return (
++            <button
++              key={id}
++              type="button"
++              className="border-border bg-muted max-w-full rounded-lg border px-2 py-1 text-start text-sm wrap-anywhere"
++              aria-label={[label("removeChoice"), title, name].join(space)}
++              onClick={() => remove(id)}
++            >
++              {name} <span aria-hidden>{closeMark}</span>
++            </button>
++          );
++        })}
++      </div>
++      {!open && failure}
++    </div>
++  );
++}
++
++function DeletePolicy({
++  current,
++  linked,
++  save,
++}: {
++  current: ObjectRule;
++  linked: Branch[];
++  save: Submit;
++}) {
++  const label = useLabel();
++  return (
++    <div className="border-border mt-4 border-t pt-4">
++      <AlertDialog>
++        <AlertDialogTrigger asChild>
++          <Button type="button" variant="outline" className="text-destructive">
 +            {label("remove")}
 +          </Button>
-+        )}
-+      </div>
-+    </form>
++        </AlertDialogTrigger>
++        <AlertDialogContent className="max-h-[90dvh] overflow-y-auto wrap-anywhere">
++          <AlertDialogHeader>
++            <AlertDialogTitle>
++              {label("confirmDelete")} {current.name}
++            </AlertDialogTitle>
++            <AlertDialogDescription>
++              {linked.length > 0 && label("unlinkImpact")} {label("impact")}
++            </AlertDialogDescription>
++          </AlertDialogHeader>
++          <ul className="space-y-1">
++            {linked.map((b) => {
++              const link = b.links?.find((l) => l.object === current.id);
++              return (
++                <li key={link?.id} className="bg-muted rounded-lg p-2 text-sm">
++                  {scopeName(b.scope, label("global"))}
++                  {dot}
++                  {label(link?.enabled ? "enabled" : "disabled")}
++                  {link?.enforced && dot + label("enforced")}
++                </li>
++              );
++            })}
++          </ul>
++          <AlertDialogFooter>
++            <AlertDialogCancel type="button">{label("cancel")}</AlertDialogCancel>
++            <AlertDialogAction
++              variant="destructive"
++              type="button"
++              onClick={() =>
++                save({ action: linked.length ? "unlink_delete" : "delete", id: current.id })
++              }
++            >
++              {label(linked.length ? "unlinkDelete" : "delete")}
++            </AlertDialogAction>
++          </AlertDialogFooter>
++        </AlertDialogContent>
++      </AlertDialog>
++    </div>
 +  );
 +}
 +
@@ -7164,8 +10165,9 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +        {space}
 +        {!o?.enabled && label("disabled")}
 +        <p className={hint}>
-+          {o?.settings?.map((s) => label(s.key) + dot + valueText(s, label)).join(" / ") ||
-+            label("inherit")}
++          {[...(o?.settings ?? []), ...(o?.additional_setting ? [o.additional_setting] : [])]
++            .map((s) => label(s.key) + dot + valueText(s, label))
++            .join(" / ") || label("inherit")}
 +        </p>
 +      </div>
 +    );
@@ -7175,12 +10177,14 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +      <aside className={card}>
 +        <h2 className="font-semibold">{label("tree")}</h2>
 +        {pick({})}
-+        {forms.map((type) => (
++        {(state.choices?.types ?? []).map((type) => (
 +          <details key={type}>
 +            <summary className="cursor-pointer">{type}</summary>
 +            <div className="ms-3">
 +              {pick({ type })}
-+              {platforms.map((platform) => pick({ type, platform }, platform))}
++              {(state.choices?.platforms ?? []).map((platform) =>
++                pick({ type, platform }, platform),
++              )}
 +            </div>
 +          </details>
 +        ))}
@@ -7423,6 +10427,23 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +            {space}
 +            {unit}
 +          </p>
++          {d.policy_cap_kbps ? (
++            <p>
++              {label("policyCap")}
++              {space}
++              {formatMbps(d.policy_cap_kbps)} {mbps}
++              {dot}
++              <strong>
++                {label("effectiveCap")}
++                {space}
++                {formatMbps(d.effective_cap_kbps ?? d.policy_cap_kbps)} {mbps}
++              </strong>
++              {dot}
++              {label("reason" + d.budget_reason)}
++            </p>
++          ) : (
++            trace && <p>{label("noCap")}</p>
++          )}
 +          <p>
 +            {label("delivery")}
 +            {dot}
@@ -7438,4 +10459,25 @@ index 0000000000000000000000000000000000000000..b496d130a8ac32c676d21b3987868eea
 +      )}
 +    </section>
 +  );
++}
+diff --git a/web/src/pages/playbackMbps.ts b/web/src/pages/playbackMbps.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3bf21d19416f1460f81c1b57bceb569df3699d9d
+--- /dev/null
++++ b/web/src/pages/playbackMbps.ts
+@@ -0,0 +1,15 @@
++// The stored unit is an integer. Do not multiply a floating-point input.
++export function parseMbps(text: string): number | null | undefined {
++  const clean = text.trim();
++  if (!clean) return undefined;
++  const parts = /^(\d+)(?:\.(\d{1,3}))?$/.exec(clean);
++  if (!parts) return null;
++  const kbps = Number(parts[1] + (parts[2] ?? "").padEnd(3, "0"));
++  return kbps >= 100 && kbps <= 1000000 ? kbps : null;
++}
++export function formatMbps(kbps: number) {
++  const fraction = String(kbps % 1000)
++    .padStart(3, "0")
++    .replace(/0+$/, "");
++  return String(Math.floor(kbps / 1000)) + (fraction ? "." + fraction : "");
 +}
